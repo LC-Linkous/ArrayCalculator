@@ -3,70 +3,59 @@
 ##--------------------------------------------------------------------\
 #   ArrayCalculator  windowed_array.py
 #
-#   STAGED / NOT YET WIRED IN.
+#   One entry point for all ten closed-form amplitude tapers, selected
+#   by name:
 #
-#   This module is the future consolidation of the closed-form amplitude
-#   tapers that currently live in their own one-file-per-array modules
-#   (triangular_array.py, cosine_array.py, cosine_squared_array.py,
-#   hann_array.py, hamming_array.py, blackman_array.py). Every one of
-#   those tapers differs ONLY in its amplitude formula; the HPBW (from
-#   the array factor) and directivity (aperture efficiency) machinery is
-#   identical. This class collapses all six into a single taper table so
-#   the shared logic lives in one place.
+#       arraycalculator windowed_array --taper hann -N 16
 #
-#   It is intentionally left UNREGISTERED in array_calculator.py for now.
-#   The standalone classes remain the source of truth and the ones the
-#   tests import. When we are ready to consolidate, point the CLI here
-#   and retire the six modules. Nothing imports this yet, so it has no
-#   effect on the current calculator.
+#   This is an ALTERNATIVE to the dedicated subcommands (hann_array,
+#   kaiser_array, ...), not a replacement for them. It is a selector
+#   only: TAPERS maps each taper name to the class that already
+#   implements it, and WindowedArray hands the run to that class. No
+#   taper formula lives here, so the two ways of running a taper cannot
+#   drift apart -- `windowed_array --taper hann` and `hann_array` execute
+#   the same code and produce the same output, return value, CSV and
+#   plot.
+#
+#   Meant for a harness (a script, AntennaCAT, an agent) that wants to
+#   sweep tapers by changing one argument rather than the subcommand.
+#   The names are discoverable with `arraycalculator help --json`.
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees, pi
-import numpy as np
-
 from .array_common import ArrayCommon
+from .uniform_array import UniformArray
+from .binomial_array import BinomialArray
+from .triangular_array import TriangularArray
+from .bartlett_array import BartlettArray
+from .cosine_array import CosineArray
+from .cosine_squared_array import CosineSquaredArray
+from .hann_array import HannArray
+from .hamming_array import HammingArray
+from .blackman_array import BlackmanArray
+from .kaiser_array import KaiserArray
 
 
-# Taper formulas, keyed by name. Each maps N -> raw amplitude array.
-# Kept here as the single definition of each closed-form distribution.
-def _triangular(N):
-    m = (N - 1) / 2.0
-    n = np.arange(N) - m
-    return 1.0 - np.abs(n) / (m + 1.0)
-
-
-def _cosine(N):
-    n = np.arange(N) - (N - 1) / 2.0
-    return np.abs(np.cos(pi * n / N))
-
-
-def _cosine_squared(N):
-    n = np.arange(N) - (N - 1) / 2.0
-    return np.cos(pi * n / N) ** 2
-
-
-def _hann(N):
-    x = (np.arange(N) - (N - 1) / 2.0) / N
-    return 0.5 + 0.5 * np.cos(2.0 * pi * x)
-
-
-def _hamming(N):
-    x = (np.arange(N) - (N - 1) / 2.0) / N
-    return 0.54 + 0.46 * np.cos(2.0 * pi * x)
-
-
-def _blackman(N):
-    x = (np.arange(N) - (N - 1) / 2.0) / N
-    return 0.42 + 0.5 * np.cos(2.0 * pi * x) + 0.08 * np.cos(4.0 * pi * x)
-
-
+# taper name -> (class, name of its driver method, dedicated subcommand).
+# The per-taper classes are the single definition of each distribution.
 TAPERS = {
-    "triangular": ("Triangular", _triangular),
-    "cosine": ("Cosine", _cosine),
-    "cosine_squared": ("Cosine-Squared", _cosine_squared),
-    "hann": ("Hann", _hann),
-    "hamming": ("Hamming", _hamming),
-    "blackman": ("Blackman", _blackman),
+    "uniform": (UniformArray, "uniform_array_calculator", "uniform_array"),
+    "binomial": (BinomialArray, "binomial_array_calculator", "binomial_array"),
+    "triangular": (TriangularArray, "triangular_array_calculator", "triangular_array"),
+    "bartlett": (BartlettArray, "bartlett_array_calculator", "bartlett_array"),
+    "cosine": (CosineArray, "cosine_array_calculator", "cosine_array"),
+    "cosine_squared": (CosineSquaredArray, "cosine_squared_array_calculator",
+                       "cosine_squared_array"),
+    "hann": (HannArray, "hann_array_calculator", "hann_array"),
+    "hamming": (HammingArray, "hamming_array_calculator", "hamming_array"),
+    "blackman": (BlackmanArray, "blackman_array_calculator", "blackman_array"),
+    "kaiser": (KaiserArray, "kaiser_array_calculator", "kaiser_array"),
+}
+
+# Options that only some tapers understand. Giving one to a taper that
+# would ignore it is an error (see the CLI validation), never a no-op.
+TAPER_OPTIONS = {
+    "beta": ("kaiser",),
+    "window_def": ("hann", "hamming", "blackman"),
 }
 
 
@@ -74,54 +63,33 @@ class WindowedArray(ArrayCommon):
     def __init__(self, args, taper=None):
         super().__init__(args)
         self.args = args
-        # taper may be passed explicitly or read from args.taper later,
-        # once this module is wired into the CLI.
+        # Passed explicitly, or read from args.taper (the CLI's --taper).
         self.taper = taper or getattr(args, "taper", None)
 
-    # --- synthesis -----------------------------------------------------
-    def amplitudes(self, N, taper=None):
+    def _entry(self, taper=None):
         key = taper or self.taper
         if key not in TAPERS:
             raise ValueError("unknown taper %r; choose from %s"
-                             % (key, ", ".join(sorted(TAPERS))))
-        return np.abs(TAPERS[key][1](N))
+                             % (key, ", ".join(TAPERS)))
+        return TAPERS[key]
+
+    def taper_object(self, taper=None):
+        # The dedicated class for this taper, built on the same arguments.
+        return self._entry(taper)[0](self.args)
+
+    # --- synthesis (delegated) -------------------------------------------
+    def amplitudes(self, N, taper=None):
+        return self.taper_object(taper).amplitudes(N)
 
     def hpbw(self, N, taper=None):
-        amps = self.amplitudes(N, taper)
-        return self.hpbw_rad(amps)
+        return self.hpbw_rad(self.amplitudes(N, taper))
 
     def directivity(self, N, d_over_lambda, amps):
         # Exact pattern-integral directivity: correct for any spacing
         # (including grating lobes) and any --scan angle.
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
-    # --- driver --------------------------------------------------------
+    # --- driver ------------------------------------------------------------
     def windowed_array_calculator(self):
-        N = self.args.elements
-        d_over_lambda = self.args.spacing
-        label = TAPERS[self.taper][0]
-
-        amps = self.amplitudes(N)
-        amps_norm = self.normalize(amps)
-        hpbw_rad = self.hpbw(N)
-        D0 = self.directivity(N, d_over_lambda, amps)
-        D0_db = 10.0 * log10(D0)
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            self.list_print("Amplitudes (normalized)", amps_norm)
-            self.report_spacing(d_over_lambda)
-            self.print_hpbw(hpbw_rad)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-            self.warn_grating_lobes(amps)
-
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm,
-                              title="%s Array (N=%d)" % (label, N),
-                              style=getattr(self.args, "plot_style", "both"))
-
-        if self.args.variable_return:
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db
+        cls, driver, _ = self._entry()
+        return getattr(cls(self.args), driver)()

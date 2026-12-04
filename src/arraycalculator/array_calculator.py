@@ -10,6 +10,7 @@
 
 
 import argparse
+import json
 import importlib.util
 import math
 import os
@@ -32,6 +33,7 @@ from .kaiser_array import KaiserArray
 from .villeneuve_array import VilleneuveArray
 from .woodward_lawson_array import WoodwardLawsonArray
 from .array_evaluator import ArrayEvaluator
+from .windowed_array import WindowedArray, TAPERS, TAPER_OPTIONS
 from .array_common import MAX_ELEMENTS
 
 
@@ -53,6 +55,48 @@ SIMPLE_ARRAYS = {
 }
 
 
+_TAPER_RETURNS = ["amplitudes", "hpbw_deg", "directivity_dB", "peak_sidelobe_dB"]
+_NBAR_RETURNS = ["amplitudes", "hpbw_deg", "directivity_dB", "peak_sidelobe_dB", "sigma"]
+
+# What each subcommand is and what --variable_return / getCalcedParams()
+# hands back, in order. `arraycalculator help` prints this and
+# `help --json` emits it, so a harness can discover the interface instead
+# of hard-coding it. tests/test_help.py checks every "returns" list
+# against what the subcommand really returns.
+SUBCOMMANDS = {
+    "uniform_array": ("Equal amplitudes on every element.", _TAPER_RETURNS),
+    "binomial_array": ("Binomial amplitudes; no sidelobes at d <= lambda/2.",
+                       ["amplitudes", "hpbw_deg", "directivity_dB"]),
+    "triangular_array": ("Triangular taper with a pedestal (edge elements stay excited).",
+                         _TAPER_RETURNS),
+    "bartlett_array": ("Triangular taper that reaches zero at the end elements.",
+                       _TAPER_RETURNS),
+    "cosine_array": ("Cosine taper.", _TAPER_RETURNS),
+    "cosine_squared_array": ("Cosine-squared taper.", _TAPER_RETURNS),
+    "hann_array": ("Hann (raised-cosine) taper.", _TAPER_RETURNS),
+    "hamming_array": ("Hamming taper.", _TAPER_RETURNS),
+    "blackman_array": ("Blackman taper.", _TAPER_RETURNS),
+    "kaiser_array": ("Kaiser taper; -beta trades sidelobe level for beamwidth.",
+                     _TAPER_RETURNS),
+    "windowed_array": ("Any closed-form taper, chosen with --taper; identical "
+                       "to that taper's own subcommand.",
+                       "the same values as the selected taper's own subcommand"),
+    "dolph_tschebyscheff": ("Equal sidelobes at a chosen level (-sll).",
+                            ["amplitudes", "hpbw_deg", "directivity_dB", "R", "z0"]),
+    "taylor_array": ("Taylor n-bar: near-in sidelobes at -sll, the rest decaying.",
+                     _NBAR_RETURNS),
+    "villeneuve_array": ("Villeneuve n-bar: the discrete-array form of Taylor.",
+                         _NBAR_RETURNS),
+    "woodward_lawson_array": ("Shaped beam (flat-top or cosecant-squared).",
+                              ["amplitudes", "phase_deg", "directivity_dB"]),
+    "evaluate": ("Figures of merit for an arbitrary geometry read from a CSV.",
+                 "dict: N, positions, amplitudes, phases, theta_deg, af_norm, af_db, "
+                 "peak_theta_deg, hpbw_deg, peak_sidelobe_db, directivity, directivity_db"),
+    "help": ("Describe the subcommands, their options and what they return.",
+             "dict: the description `help --json` prints"),
+}
+
+
 def _add_common_args(p, synthesis=True):
     # The argument set every array subcommand shares. Centralized here so
     # all arrays stay in parity (spacing, steering, units, output, plotting)
@@ -62,7 +106,9 @@ def _add_common_args(p, synthesis=True):
     # silently ignoring them would mislead.
     p.add_argument('--help', action='help', default=argparse.SUPPRESS,
                    help='Show this help message and exit')
-    p.add_argument('--verbose', action='store_true')
+    p.add_argument('--verbose', action='store_true',
+                   help='Also print intermediate design values where a method '
+                        'has them (raw amplitudes, R, z0, sigma)')
     if synthesis:
         _add_geometry_args(p)
     p.add_argument('--csv', type=str, required=False,
@@ -162,7 +208,20 @@ def _validate(parser, args):
         need(args.nbar <= nmax,
              "-nbar must be <= (N+1)//2 = %d for N=%d (got %d): the inner "
              "zeros would overlap their mirror images" % (nmax, N, args.nbar))
-    if name == 'kaiser_array':
+    if name == 'windowed_array':
+        # A taper-specific option given to a taper that would ignore it is
+        # an error, not a no-op.
+        for attr, flag in (('beta', '-beta'), ('window_def', '--window-def')):
+            takers = TAPER_OPTIONS[attr]
+            need(getattr(args, attr) is None or args.taper in takers,
+                 "%s only applies to --taper %s (got --taper %s)"
+                 % (flag, " / ".join(takers), args.taper))
+        # Not given: fill in the same defaults the dedicated subcommands use.
+        if args.beta is None and args.taper == 'kaiser':
+            args.beta = 6.0
+        if args.window_def is None:
+            args.window_def = 'aperture'
+    if name == 'kaiser_array' or (name == 'windowed_array' and args.taper == 'kaiser'):
         need(args.beta >= 0, "-beta must be >= 0 (got %g)" % args.beta)
     if name == 'woodward_lawson_array':
         need(args.sector > 0, "--sector must be > 0 deg (got %g)" % args.sector)
@@ -184,6 +243,7 @@ class ArrayCalculator:
 
         subparsers = main_parser.add_subparsers(help='sub-command help',
                                                 dest='subparser_name')
+        self._parser, self._subparsers = main_parser, subparsers
 
         # Arrays that take only the common arguments.
         for name in SIMPLE_ARRAYS:
@@ -233,6 +293,22 @@ class ArrayCalculator:
                         help='Kaiser shape parameter (larger = lower sidelobes, '
                              'wider beam; default 6.0)')
 
+        # WINDOWED ARRAY (any closed-form taper, chosen by name)
+        wa = subparsers.add_parser('windowed_array', add_help=False)
+        _add_common_args(wa)
+        wa.add_argument('--taper', type=str, required=True, choices=list(TAPERS),
+                        help='Which taper to run; identical to running '
+                             '<taper>_array')
+        # default None = "not given", so a value passed to a taper that
+        # cannot use it is caught in _validate.
+        wa.add_argument('-beta', '--beta', type=float, required=False, default=None,
+                        help='Kaiser shape parameter (--taper kaiser only; '
+                             'default 6.0)')
+        wa.add_argument('--window-def', dest='window_def', type=str,
+                        choices=['aperture', 'symmetric'], default=None,
+                        help='Taper sampling (--taper hann / hamming / blackman '
+                             'only; default aperture)')
+
         # WOODWARD-LAWSON ARRAY (shaped beam; adds --shape, --sector, --floor)
         wl = subparsers.add_parser('woodward_lawson_array', add_help=False)
         _add_common_args(wl)
@@ -250,9 +326,28 @@ class ArrayCalculator:
         ev.add_argument('-g', '--geometry', type=str, required=True,
                         help='Geometry CSV: position_lambda[, amplitude][, phase_deg]')
 
+        # HELP (describe the interface; `help --json` for a harness)
+        hp = subparsers.add_parser('help', add_help=False)
+        hp.add_argument('--help', action='help', default=argparse.SUPPRESS,
+                        help='Show this help message and exit')
+        hp.add_argument('topic', nargs='?', default=None,
+                        help='A subcommand to describe in full (default: list them all)')
+        hp.add_argument('--json', action='store_true',
+                        help='Machine-readable description of every subcommand: '
+                             'options, defaults, choices, returned values')
+
+        for name, sp in subparsers.choices.items():
+            sp.description = SUBCOMMANDS[name][0]
+
         self.args = main_parser.parse_args(a)
+        self.calcedParams = None  # to catch returned vars if they exist
         if self.args.subparser_name is None:
-            main_parser.error("choose an array subcommand (see --help)")
+            main_parser.error("choose an array subcommand (see `arraycalculator help`)")
+        if self.args.subparser_name == 'help':
+            if self.args.topic is not None and self.args.topic not in subparsers.choices:
+                hp.error("unknown subcommand %r; choose from %s"
+                         % (self.args.topic, ", ".join(subparsers.choices)))
+            return
         _validate(subparsers.choices[self.args.subparser_name], self.args)
         # None meant "not given" for validation; the documented default is both.
         if self.args.plot_style is None:
@@ -260,7 +355,6 @@ class ArrayCalculator:
         # --save implies --plot so the user doesn't have to pass both.
         if getattr(self.args, 'save', None):
             self.args.plot = True
-        self.calcedParams = None  # to catch returned vars if they exist
 
     def main(self, args):
         name = args.subparser_name
@@ -290,9 +384,86 @@ class ArrayCalculator:
             w = WoodwardLawsonArray(args)
             self.calcedParams = w.woodward_lawson_array_calculator()
 
+        elif name == 'windowed_array':
+            w = WindowedArray(args)
+            self.calcedParams = w.windowed_array_calculator()
+
         elif name == 'evaluate':
             e = ArrayEvaluator(args)
             self.calcedParams = e.evaluate_calculator()
+
+        elif name == 'help':
+            self.calcedParams = self.describe()
+            if args.json:
+                print(json.dumps(self.calcedParams, indent=2))
+            elif args.topic:
+                self._print_topic(args.topic)
+            else:
+                self._print_overview()
+
+    # --- self-description (the `help` subcommand) -------------------------
+    def describe(self):
+        # Everything a caller needs to drive the calculator, read straight
+        # from the argument parsers so it cannot fall out of step with them:
+        # each subcommand's options (flags, type, default, choices, whether
+        # required) and what it returns.
+        subcommands = {}
+        for name, sp in self._subparsers.choices.items():
+            options = []
+            for act in sp._actions:
+                if isinstance(act, argparse._HelpAction):
+                    continue
+                if isinstance(act, argparse._StoreTrueAction):
+                    kind = "flag"
+                else:
+                    kind = getattr(act.type, "__name__", "str")
+                options.append({
+                    "name": act.dest,
+                    "flags": list(act.option_strings),      # [] = positional
+                    "type": kind,
+                    "required": bool(act.required),
+                    "default": None if act.default is argparse.SUPPRESS else act.default,
+                    "choices": list(act.choices) if act.choices else None,
+                    "help": act.help,
+                })
+            summary, returns = SUBCOMMANDS[name]
+            subcommands[name] = {"summary": summary, "options": options,
+                                 "returns": returns}
+        return {
+            "program": "arraycalculator",
+            "version": __version__,
+            "usage": "arraycalculator <subcommand> [options]",
+            "max_elements": MAX_ELEMENTS,
+            "tapers": list(TAPERS),
+            "taper_only_options": {flag: list(TAPER_OPTIONS[attr]) for attr, flag
+                                   in (("beta", "-beta"), ("window_def", "--window-def"))},
+            "subcommands": subcommands,
+        }
+
+    @staticmethod
+    def _returns_text(returns):
+        return returns if isinstance(returns, str) else "(" + ", ".join(returns) + ")"
+
+    def _print_overview(self):
+        print("arraycalculator %s -- linear antenna array synthesis" % __version__)
+        print()
+        print("usage: arraycalculator <subcommand> [options]")
+        print()
+        print("subcommands:")
+        for name in self._subparsers.choices:
+            print("  %-22s %s" % (name, SUBCOMMANDS[name][0]))
+        print()
+        print("tapers for `windowed_array --taper`:")
+        print("  " + ", ".join(TAPERS))
+        print()
+        print("arraycalculator help <subcommand>   options and returned values of one subcommand")
+        print("arraycalculator help --json         all of it, machine-readable")
+
+    def _print_topic(self, topic):
+        print(self._subparsers.choices[topic].format_help().rstrip())
+        print()
+        print("returns (--variable_return / getCalcedParams()):")
+        print("  " + self._returns_text(SUBCOMMANDS[topic][1]))
 
     def getArgs(self):
         return self.args
