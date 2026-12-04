@@ -106,7 +106,8 @@ class DolphTschebyscheff(ArrayCommon):
         # Reported directivity always comes from the pattern integral, so it
         # is exact for any spacing or scan angle and does not jump when -d
         # moves off 0.5. The Balanis closed form (directivity() above) is an
-        # approximation for d = lambda/2 broadside; --verbose prints it too.
+        # approximation for d = lambda/2 broadside; it is printed there too,
+        # labelled, and left out everywhere else.
         hpbw_rad = self.hpbw_rad(amps)
         D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
         D0_db = 10.0 * log10(D0)
@@ -123,7 +124,7 @@ class DolphTschebyscheff(ArrayCommon):
             self.print_hpbw(hpbw_rad)
             self.value_print("Directivity", D0)
             self.value_print("Directivity", D0_db, "dB")
-            if self.args.verbose and self.closed_form_valid():
+            if self.closed_form_valid():
                 self.value_print("Directivity (closed-form approx.)",
                                  10.0 * log10(self.directivity(N, R)), "dB")
             self.warn_grating_lobes(amps)

@@ -52,11 +52,11 @@ def test_each_taper_goes_through_the_shared_driver(name, monkeypatch):
 def test_figures_come_from_the_array_factor_functions(name, extra, monkeypatch):
     cls = TAPERS[name][0]
 
-    def forbidden(self, *a, **k):
-        raise AssertionError("the shared driver must not call a class's own "
-                             "hpbw() / directivity()")
-    monkeypatch.setattr(cls, "hpbw", forbidden)
-    monkeypatch.setattr(cls, "directivity", forbidden)
+    # Make every class's own hpbw() / directivity() return nonsense. The
+    # reported figures must not move. (BinomialArray still calls its own,
+    # legitimately, for the labelled closed-form reference lines.)
+    monkeypatch.setattr(cls, "hpbw", lambda self, *a, **k: 999.0)
+    monkeypatch.setattr(cls, "directivity", lambda self, *a, **k: 999.0)
     amps_norm, hpbw, d0_db = _run([name, "-N", "12", "--variable_return"] + extra)[:3]
 
     # the same numbers, computed directly

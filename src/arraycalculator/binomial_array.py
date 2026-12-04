@@ -58,10 +58,12 @@ class BinomialArray(ArrayCommon):
         # values (see ArrayCommon.taper_driver), so they hold for any
         # spacing or scan angle and do not jump when -d moves off 0.5. The
         # textbook closed forms (hpbw() and directivity() above) are
-        # approximations that only apply at d = lambda/2 broadside;
-        # --verbose prints them alongside.
+        # approximations that only apply at d = lambda/2 broadside; there
+        # they are printed alongside, labelled, so the notes' figures stay
+        # in view. Off lambda/2 or off broadside they do not exist, and
+        # the lines are left out.
         reference = []
-        if self.args.verbose and self.closed_form_valid():
+        if self.closed_form_valid():
             reference = [
                 ("HPBW (closed-form approx.)", degrees(self.hpbw(N)), "deg"),
                 ("Directivity (closed-form approx.)",

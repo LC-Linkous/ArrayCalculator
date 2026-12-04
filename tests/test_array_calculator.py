@@ -103,7 +103,7 @@ class TestCLI:
         assert np.allclose(amps, [0.1, 0.5, 1.0, 1.0, 0.5, 0.1])
         assert hpbw == pytest.approx(27.2, abs=0.1)
         # Reported directivity is the exact pattern integral (6.09 dB), not
-        # the notes' closed-form approximation (6.37 dB, see --verbose).
+        # the notes' closed-form approximation (6.37 dB, printed alongside).
         assert d0_db == pytest.approx(6.09, abs=0.02)
 
     def test_dolph_variable_return(self):
@@ -251,18 +251,42 @@ class TestReportedValuesAreContinuous:
         assert hpbw == pytest.approx(60.0, abs=1e-3)
         assert 10 ** (d0_db / 10) == pytest.approx(2.0, rel=1e-6)
 
-    def test_verbose_still_shows_closed_forms(self, capsys):
-        shell = ArrayCalculator(["binomial_array", "-N", "6", "--verbose"])
+    def test_closed_forms_print_next_to_the_exact_values(self, capsys):
+        # Default output at d = lambda/2 broadside: exact first, then the
+        # textbook approximations, labelled.
+        shell = ArrayCalculator(["binomial_array", "-N", "6"])
         shell.main(shell.getArgs())
-        out = capsys.readouterr().out
-        assert "Directivity = 6.09 dB" in out
-        assert "Directivity (closed-form approx.) = 6.37 dB" in out
-        assert "HPBW (closed-form approx.) = 27.16 deg" in out
+        out = capsys.readouterr().out.splitlines()
+        assert out[-5:] == [
+            "[*] HPBW = 27.10 deg",
+            "[*] Directivity = 4.06",
+            "[*] Directivity = 6.09 dB",
+            "[*] HPBW (closed-form approx.) = 27.16 deg",
+            "[*] Directivity (closed-form approx.) = 6.37 dB",
+        ]
 
-    def test_closed_forms_not_shown_off_half_wavelength(self, capsys):
-        shell = ArrayCalculator(["binomial_array", "-N", "6", "-d", "0.4", "--verbose"])
+    def test_dolph_closed_form_prints_by_default(self, capsys):
+        shell = ArrayCalculator(["dolph_tschebyscheff", "-N", "10", "-sll", "26"])
+        shell.main(shell.getArgs())
+        out = capsys.readouterr().out.splitlines()
+        assert out[-2:] == ["[*] Directivity = 9.51 dB",
+                            "[*] Directivity (closed-form approx.) = 9.63 dB"]
+
+    @pytest.mark.parametrize("argv", [
+        ["binomial_array", "-N", "6", "-d", "0.4"],
+        ["binomial_array", "-N", "6", "--scan", "60"],
+        ["dolph_tschebyscheff", "-N", "10", "-sll", "26", "-d", "0.4"],
+        ["dolph_tschebyscheff", "-N", "10", "-sll", "26", "--scan", "60"],
+    ])
+    def test_closed_forms_absent_where_they_do_not_apply(self, argv, capsys):
+        shell = ArrayCalculator(argv + ["--verbose"])
         shell.main(shell.getArgs())
         assert "closed-form" not in capsys.readouterr().out
+
+    def test_returned_values_stay_exact(self):
+        shell = ArrayCalculator(["binomial_array", "-N", "6", "--variable_return"])
+        shell.main(shell.getArgs())
+        assert shell.getCalcedParams()[2] == pytest.approx(6.09, abs=0.01)
 
     def test_dolph_reports_hpbw(self, capsys):
         shell = ArrayCalculator(["dolph_tschebyscheff", "-N", "10", "-sll", "26"])
