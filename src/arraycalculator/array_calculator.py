@@ -473,8 +473,10 @@ class ArrayCalculator:
 
 
 def main(argv=None):
-    # Entry point of the `arraycalculator` command and of `python -m
-    # arraycalculator`. Returns the --variable_return result, if any.
+    # Run the calculator from Python with a list of command-line arguments
+    # and get the result back: main(['hann_array', '-N', '16',
+    # '--variable_return']). The `arraycalculator` command and `python -m
+    # arraycalculator` go through cli() below instead.
     #
     # Problems found while running (a taper with no excited elements, an
     # unreadable geometry file, an unwritable output path, ...) are reported
@@ -488,3 +490,14 @@ def main(argv=None):
         print("arraycalculator: error: %s" % e, file=sys.stderr)
         raise SystemExit(2)
     return shell.getCalcedParams()
+
+
+def cli(argv=None):
+    # Entry point of the `arraycalculator` command and of `python -m
+    # arraycalculator`. An installed command is run as sys.exit(entry()),
+    # and sys.exit(<anything but None or an int>) prints that object on
+    # stderr and exits with status 1. Pointing the command at main(), which
+    # returns the results, did exactly that for every --variable_return
+    # run. cli() runs the same thing and returns nothing, so a successful
+    # run exits 0 with nothing on stderr.
+    main(argv)

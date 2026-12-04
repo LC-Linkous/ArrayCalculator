@@ -71,3 +71,44 @@ def test_only_the_package_is_on_the_import_path():
     for flat in ("array_common", "binomial_array", "array_calculator"):
         with pytest.raises(ModuleNotFoundError):
             __import__(flat)
+
+
+# ----------------------------------------------------------------------
+# The installed command
+# ----------------------------------------------------------------------
+def _as_installed_command(*argv):
+    # What pip generates for [project.scripts]: sys.exit(<entry point>()).
+    entry = re.search(r'^arraycalculator = "([\w.]+):(\w+)"',
+                      (ROOT / "pyproject.toml").read_text(), re.M)
+    code = ("import sys; from %s import %s as entry; sys.argv[1:] = %r; "
+            "sys.exit(entry())" % (entry.group(1), entry.group(2), list(argv)))
+    env = dict(os.environ, PYTHONPATH=str(SRC), MPLBACKEND="Agg")
+    return subprocess.run([sys.executable, "-c", code], capture_output=True,
+                          text=True, env=env, cwd=str(ROOT))
+
+
+@pytest.mark.parametrize("argv", [
+    ["binomial_array", "-N", "6"],
+    ["binomial_array", "-N", "6", "--variable_return"],
+    ["evaluate", "-g", "example_data/geometry.csv", "--variable_return"],
+    ["help"], ["help", "--json"], ["help", "taylor_array"],
+])
+def test_installed_command_exits_zero_and_keeps_stderr_clean(argv):
+    # The command pointed at main(), which returns the results; a run that
+    # returned anything exited with status 1 and dumped it on stderr.
+    r = _as_installed_command(*argv)
+    assert r.returncode == 0, r.stderr[:300]
+    assert r.stderr == ""
+    if "--variable_return" in argv:
+        assert r.stdout == ""
+
+
+def test_installed_command_still_fails_properly():
+    r = _as_installed_command("bartlett_array", "-N", "2")
+    assert r.returncode == 2 and r.stderr.startswith("arraycalculator: error:")
+
+
+def test_main_still_returns_results_to_python():
+    from arraycalculator import cli, main
+    assert len(main(["binomial_array", "-N", "6", "--variable_return"])) == 3
+    assert cli(["binomial_array", "-N", "6", "--variable_return"]) is None

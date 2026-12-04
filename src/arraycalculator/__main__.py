@@ -4,10 +4,10 @@
 #   `python -m arraycalculator <subcommand> ...`
 ##--------------------------------------------------------------------\
 
-from .array_calculator import main
+from .array_calculator import cli
 
 if __name__ == "__main__":
-    main()
+    cli()
 
 # CLI examples:
 # Binomial array, print variables:
