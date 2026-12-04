@@ -50,7 +50,7 @@ class TestHannArrayCLI:
     def test_variable_return(self):
         shell = ArrayCalculator(["hann_array", "-N", "12", "--variable_return"])
         shell.main(shell.getArgs())
-        amps, hpbw, d0_db = shell.getCalcedParams()
+        amps, hpbw, d0_db, sll = shell.getCalcedParams()
         assert len(amps) == 12
         assert amps.max() == pytest.approx(1.0)
 

@@ -126,6 +126,7 @@ class TaylorArray(ArrayCommon):
         hpbw_rad = self.hpbw(N, amps)
         D0 = self.directivity(N, d_over_lambda, amps)
         D0_db = 10.0 * log10(D0)
+        sll_achieved = self.peak_sidelobe_db(amps)
 
         if not self.args.variable_return:
             self.value_print("N", N)
@@ -138,6 +139,7 @@ class TaylorArray(ArrayCommon):
             self.list_print("Amplitudes (normalized)", amps_norm)
             self.report_spacing(d_over_lambda)
             self.print_hpbw(hpbw_rad)
+            self.print_sidelobe(sll_achieved)
             self.value_print("Directivity", D0)
             self.value_print("Directivity", D0_db, "dB")
             self.warn_grating_lobes(amps)
@@ -151,4 +153,6 @@ class TaylorArray(ArrayCommon):
                               sll_db=sll_db)
 
         if self.args.variable_return:
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db
+            # Achieved peak sidelobe (at this spacing and scan) and the
+            # dilation factor sigma follow the three common values.
+            return amps_norm, self.hpbw_out(hpbw_rad), D0_db, sll_achieved, float(sigma)

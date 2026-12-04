@@ -127,7 +127,7 @@ class TestTaylorDesignLevelWarning:
         with pytest.warns(ArrayWarning, match="short of the -40 dB design level"):
             shell.main(shell.getArgs())
         assert capsys.readouterr().out == ""        # stdout stays clean
-        assert len(shell.getCalcedParams()) == 3
+        assert len(shell.getCalcedParams()) == 5
 
     def test_variable_return_good_design_no_warning(self):
         shell = ArrayCalculator(["taylor_array", "-N", "20", "-sll", "30",

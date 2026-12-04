@@ -70,4 +70,5 @@ class BinomialArray(ArrayCommon):
                  10.0 * log10(self.directivity(N, d_over_lambda)), "dB"),
             ]
         return self.taper_driver(self.amplitudes(N), "Binomial Array (N=%d)" % N,
-                                 reference=reference, show_raw=self.args.verbose)
+                                 reference=reference, show_raw=self.args.verbose,
+                                 sidelobe=False)

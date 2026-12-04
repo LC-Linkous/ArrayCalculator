@@ -58,7 +58,7 @@ class TestKaiserCLI:
         shell = ArrayCalculator(["kaiser_array", "-N", "16", "-beta", "8",
                                  "--variable_return"])
         shell.main(shell.getArgs())
-        amps, hpbw, d0_db = shell.getCalcedParams()
+        amps, hpbw, d0_db, sll = shell.getCalcedParams()
         assert len(amps) == 16
         assert amps.max() == pytest.approx(1.0)
 

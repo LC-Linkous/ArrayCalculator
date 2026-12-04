@@ -518,7 +518,8 @@ class ArrayCommon:
         return None if hpbw_rad is None else degrees(hpbw_rad)
 
     # --- shared driver for the closed-form tapers -----------------------
-    def taper_driver(self, amps, title, design=(), reference=(), show_raw=False):
+    def taper_driver(self, amps, title, design=(), reference=(), show_raw=False,
+                     sidelobe=True):
         # The run every closed-form taper performs: normalise, read HPBW and
         # directivity off the array factor, print / export / plot / return.
         # Uniform, binomial, triangular, Bartlett, cosine, cosine-squared,
@@ -531,6 +532,9 @@ class ArrayCommon:
         #   reference : (name, value[, unit]) lines printed after the
         #               directivity (binomial's closed-form approximations)
         #   show_raw  : also print the un-normalised amplitudes
+        #   sidelobe  : report the achieved peak sidelobe (printed after the
+        #               HPBW and returned as a fourth value). Off for the
+        #               binomial array, whose point is that it has none.
         #
         # HPBW and directivity deliberately come from hpbw_rad() and
         # directivity_integral() here, never from a class's own hpbw() /
@@ -545,6 +549,7 @@ class ArrayCommon:
         hpbw_rad = self.hpbw_rad(amps)
         D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
         D0_db = 10.0 * log10(D0)
+        sll_db = self.peak_sidelobe_db(amps) if sidelobe else None
 
         if not self.args.variable_return:
             self.value_print("N", N)
@@ -555,6 +560,8 @@ class ArrayCommon:
             self.list_print("Amplitudes (normalized)", amps_norm)
             self.report_spacing(d_over_lambda)   # wavelength + d when -f is given
             self.print_hpbw(hpbw_rad)
+            if sidelobe:
+                self.print_sidelobe(sll_db)
             self.value_print("Directivity", D0)
             self.value_print("Directivity", D0_db, "dB")
             for line in reference:
@@ -567,6 +574,8 @@ class ArrayCommon:
             self.plot_pattern(amps_norm, title=title)
 
         if self.args.variable_return:
+            if sidelobe:
+                return amps_norm, self.hpbw_out(hpbw_rad), D0_db, sll_db
             return amps_norm, self.hpbw_out(hpbw_rad), D0_db
 
     def closed_form_valid(self):
@@ -601,6 +610,23 @@ class ArrayCommon:
         lobe = left_ok & right_ok
         lobe[li:ri + 1] = False
         return float(af_db[lobe].max()) if lobe.any() else float("-inf")
+
+    def peak_sidelobe_db(self, amps, positions=None, phases=None):
+        # Achieved peak sidelobe of this excitation at its actual spacing
+        # and scan angle, in dB relative to the main beam (negative), read
+        # from the same sweep as the HPBW. -inf if the pattern has no lobe
+        # outside the main beam. A grating lobe counts: with one present
+        # this reads near 0 dB, which is the truth about that pattern.
+        if self.excited_count(amps) < 2:
+            return float("-inf")
+        theta, af = self.fom_sweep(amps, positions, phases)
+        return self.peak_sidelobe(theta, self.to_db(af))
+
+    def print_sidelobe(self, sll_db):
+        if sll_db == float("-inf"):
+            print("[*] Peak sidelobe = none")
+        else:
+            self.value_print("Peak sidelobe", sll_db, "dB")
 
     def warn_grating_lobes(self, amps, positions=None, phases=None):
         # Print a warning when a second lobe reaches within 3 dB of the main

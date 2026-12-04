@@ -51,7 +51,8 @@ class TestVilleneuveCLI:
         shell = ArrayCalculator(["villeneuve_array", "-N", "20", "-sll", "30",
                                  "-nbar", "6", "--variable_return"])
         shell.main(shell.getArgs())
-        amps, hpbw, d0_db = shell.getCalcedParams()
+        amps, hpbw, d0_db, sll, sigma = shell.getCalcedParams()
+        assert sll == pytest.approx(-30.0, abs=0.5) and 1.0 < sigma < 1.1
         assert len(amps) == 20
         assert amps.max() == pytest.approx(1.0)
 

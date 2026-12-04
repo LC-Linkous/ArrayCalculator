@@ -106,7 +106,7 @@ class TestNormCLI:
         shell = ArrayCalculator(["triangular_array", "-N", "10",
                                  "--norm", "edge", "--variable_return"])
         shell.main(shell.getArgs())
-        amps, _, _ = shell.getCalcedParams()
+        amps, _, _, _ = shell.getCalcedParams()
         assert amps.min() == pytest.approx(1.0)
 
     def test_taper_default_is_center(self):
@@ -114,7 +114,7 @@ class TestNormCLI:
                                  "--variable_return"])
         assert shell.getArgs().norm == "center"
         shell.main(shell.getArgs())
-        amps, _, _ = shell.getCalcedParams()
+        amps, _, _, _ = shell.getCalcedParams()
         assert amps.max() == pytest.approx(1.0)
 
     def test_dolph_default_is_edge(self):

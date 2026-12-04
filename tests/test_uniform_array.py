@@ -39,7 +39,7 @@ class TestUniformArray:
     def test_variable_return(self):
         shell = ArrayCalculator(["uniform_array", "-N", "10", "--variable_return"])
         shell.main(shell.getArgs())
-        amps, hpbw, d0_db = shell.getCalcedParams()
+        amps, hpbw, d0_db, sll = shell.getCalcedParams()
         assert np.allclose(amps, 1.0)
         assert d0_db == pytest.approx(10.0, abs=0.01)
 

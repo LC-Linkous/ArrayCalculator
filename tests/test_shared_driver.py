@@ -86,3 +86,85 @@ def test_kaiser_design_line_and_title(capsys, monkeypatch):
     out = capsys.readouterr().out.splitlines()
     assert out[:2] == ["[*] N = 9", "[*] beta = 2.50"]
     assert titles == ["Kaiser Array (N=9, beta=2.5)"]
+
+
+# ----------------------------------------------------------------------
+# What --variable_return hands back: computed values, not echoed inputs
+# ----------------------------------------------------------------------
+WITH_SIDELOBE = sorted(set(TAPERS) - {"binomial_array"})
+
+
+@pytest.mark.parametrize("name", WITH_SIDELOBE)
+def test_tapers_return_the_achieved_peak_sidelobe(name):
+    out = _run([name, "-N", "16", "--variable_return"])
+    assert len(out) == 4
+    amps, hpbw, d0_db, sll = out
+    args = ArrayCalculator([name, "-N", "16"]).getArgs()
+    obj = TAPERS[name][0](args)
+    theta = np.linspace(0.0, 180.0, 40001)
+    af = obj.array_factor(amps, theta)
+    assert sll == pytest.approx(obj.peak_sidelobe(theta, obj.to_db(af)), abs=1e-9)
+    assert -80.0 < sll < -10.0
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("uniform_array", -13.15), ("hann_array", -31.45), ("hamming_array", -41.2),
+    ("blackman_array", -57.8), ("triangular_array", -26.3),
+])
+def test_known_sidelobe_levels(name, expected):
+    assert _run([name, "-N", "16", "--variable_return"])[3] == pytest.approx(expected, abs=0.1)
+
+
+def test_binomial_returns_three_values_and_prints_no_sidelobe_line(capsys):
+    assert len(_run(["binomial_array", "-N", "8", "--variable_return"])) == 3
+    _run(["binomial_array", "-N", "8"])
+    assert "Peak sidelobe" not in capsys.readouterr().out
+
+
+def test_sidelobe_line_sits_after_the_hpbw(capsys):
+    _run(["hann_array", "-N", "16"])
+    out = capsys.readouterr().out.splitlines()
+    i = out.index("[*] HPBW = 10.33 deg")
+    assert out[i + 1] == "[*] Peak sidelobe = -31.45 dB"
+
+
+def test_no_sidelobe_is_minus_infinity_and_prints_none(capsys):
+    # two elements at lambda/2: one beam, nulls at endfire, nothing else
+    assert _run(["uniform_array", "-N", "2", "--variable_return"])[3] == float("-inf")
+    _run(["uniform_array", "-N", "2"])
+    assert "[*] Peak sidelobe = none" in capsys.readouterr().out
+    # a taper that leaves one driven element has no pattern lobes at all
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert _run(["bartlett_array", "-N", "3", "--variable_return"])[3] == float("-inf")
+
+
+def test_grating_lobe_reads_as_a_sidelobe_near_zero_db():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sll = _run(["uniform_array", "-N", "8", "-d", "1.0", "--variable_return"])[3]
+    assert sll == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("name", ["taylor_array", "villeneuve_array"])
+def test_taylor_family_returns_sidelobe_and_sigma(name, capsys):
+    out = _run([name, "-N", "20", "-sll", "30", "--variable_return"])
+    assert len(out) == 5
+    amps, hpbw, d0_db, sll, sigma = out
+    assert sll == pytest.approx(-30.0, abs=0.3)
+    assert type(sigma) is float and 1.0 < sigma < 1.2
+    _run([name, "-N", "20", "-sll", "30", "--verbose"])
+    printed = capsys.readouterr().out
+    assert "[*] Peak sidelobe = %.2f dB" % sll in printed
+    assert "[*] sigma = %.2f" % sigma in printed
+
+
+def test_taylor_returned_sidelobe_shows_a_missed_design():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sll = _run(["taylor_array", "-N", "20", "-sll", "40", "-nbar", "2",
+                    "--variable_return"])[3]
+    assert sll == pytest.approx(-28.07, abs=0.05)

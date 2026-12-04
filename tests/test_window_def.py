@@ -60,7 +60,7 @@ def test_cli_flag():
     shell = ArrayCalculator(["hann_array", "-N", "8", "--window-def", "symmetric",
                              "--norm", "edge", "--variable_return"])
     shell.main(shell.getArgs())
-    amps, _, _ = shell.getCalcedParams()
+    amps, _, _, _ = shell.getCalcedParams()
     assert np.all(np.isfinite(amps))          # edge-norm skips the zero edges
     with pytest.raises(SystemExit):
         ArrayCalculator(["cosine_array", "-N", "8", "--window-def", "symmetric"])
