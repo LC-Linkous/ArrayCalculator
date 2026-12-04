@@ -71,28 +71,45 @@ Woodward-Lawson designs are checked to approximate the requested pattern shape.
 ## Requirements
 
 This project requires numpy and pint. matplotlib is optional and only needed
-for the `--plot` flag; everything else runs without it.
+for the `--plot` and `--save` flags; everything else runs without it. Asking
+for a plot without matplotlib installed is an error, not a skipped step.
 
 Tested on Python 3.12 and 3.13.
 
-Use `pip install -r requirements.txt` to install the pinned, tested versions:
-```python
+`requirements.txt` pins the runtime dependencies to the tested versions, and
+`requirements-dev.txt` adds what the plots and the test suite need:
+
+```
+# requirements.txt
 numpy==2.5.4
 pint==0.26.2
+
+# requirements-dev.txt  (includes requirements.txt)
 matplotlib==3.11.2   # optional, for --plot / --save only
-pytest==9.2.0        # dev: test suite
+pytest==9.2.0        # test suite
 ```
 
-Installing the package itself (below) only requires `numpy>=2.0` and
-`pint>=0.24`; matplotlib comes with the `plot` extra
-(`pip install "arraycalculator[plot]"`).
+```
+pip install -r requirements.txt        # run the calculator
+pip install -r requirements-dev.txt    # ...plus plots and tests
+```
+
+The package metadata itself only requires `numpy>=2.0` and `pint>=0.24`;
+matplotlib comes with the `plot` extra (`pip install "arraycalculator[plot]"`).
+`uv.lock` records a full resolved environment for `uv sync`.
 
 
 
 ## Building and Installing
 
-The project builds with [uv](https://docs.astral.sh/uv/). To build a local
-wheel and install it into your environment:
+The code is one Python package, `arraycalculator`. For development, install
+it in place from the ArrayCalculator directory:
+
+```
+pip install -e .            # add ".[plot]" for matplotlib
+```
+
+or build a wheel with [uv](https://docs.astral.sh/uv/) and install that:
 
 ```python
 # install uv
@@ -106,15 +123,29 @@ uv build
 uv pip install dist/arraycalculator-*.whl
 ```
 
-This installs the array modules so they can be imported directly (e.g.
-`from binomial_array import BinomialArray`) and adds an `arraycalculator`
-command that takes the same arguments as the script:
+Either way you get an `arraycalculator` command, and the same thing as a
+module:
 
 ```
 arraycalculator binomial_array -N 6 -f 3e9
 # equivalent to
-python src/array_calculator.py binomial_array -N 6 -f 3e9
+python -m arraycalculator binomial_array -N 6 -f 3e9
 ```
+
+The examples in this README use the `python -m arraycalculator` form. Without
+installing anything, it also runs from a checkout with `src` on the path
+(`PYTHONPATH=src python -m arraycalculator ...`).
+
+From Python, everything is imported from the package:
+
+```python
+from arraycalculator import ArrayCalculator, ArrayEvaluator
+from arraycalculator.binomial_array import BinomialArray
+```
+
+The array modules are no longer importable as top-level names
+(`from binomial_array import BinomialArray` and `python src/array_calculator.py`
+were the layout before the package existed).
 
 
 
@@ -123,40 +154,47 @@ python src/array_calculator.py binomial_array -N 6 -f 3e9
 ```python
 
 ArrayCalculator/
-├── .python-version
 ├── pyproject.toml
+├── requirements.txt           (runtime pins)
+├── requirements-dev.txt       (+ matplotlib, pytest)
+├── uv.lock
 ├── README.md
 ├── LICENSE
 ├── .gitignore
+├── .github/workflows/tests.yml
+├── example_data/
 ├── media/
 ├── src/
-│   ├── __init__.py
-│   ├── array_calculator.py
-│   ├── array_common.py
-│   ├── array_evaluator.py
-│   ├── uniform_array.py
-│   ├── binomial_array.py
-│   ├── dolph_tschebyscheff.py
-│   ├── taylor_array.py
-│   ├── villeneuve_array.py
-│   ├── triangular_array.py
-│   ├── bartlett_array.py
-│   ├── cosine_array.py
-│   ├── cosine_squared_array.py
-│   ├── hann_array.py
-│   ├── hamming_array.py
-│   ├── blackman_array.py
-│   ├── kaiser_array.py
-│   ├── woodward_lawson_array.py
-│   └── windowed_array.py     (staged: consolidated taper module, not yet wired in)
+│   └── arraycalculator/
+│       ├── __init__.py        (version; exports ArrayCalculator, ArrayEvaluator, main)
+│       ├── __main__.py        (python -m arraycalculator)
+│       ├── array_calculator.py
+│       ├── array_common.py
+│       ├── array_evaluator.py
+│       ├── uniform_array.py
+│       ├── binomial_array.py
+│       ├── dolph_tschebyscheff.py
+│       ├── taylor_array.py
+│       ├── villeneuve_array.py
+│       ├── triangular_array.py
+│       ├── bartlett_array.py
+│       ├── cosine_array.py
+│       ├── cosine_squared_array.py
+│       ├── hann_array.py
+│       ├── hamming_array.py
+│       ├── blackman_array.py
+│       ├── kaiser_array.py
+│       ├── woodward_lawson_array.py
+│       └── windowed_array.py  (staged: consolidated taper module, not yet wired in)
 └── tests/
-    ├── __init__.py
-    ├── conftest.py            (puts src/ on sys.path for the flat imports)
+    ├── conftest.py            (puts src/ on sys.path so the package imports from a checkout)
     ├── test_helpers.py        (shared fixtures only; collects no tests)
     ├── test_array_calculator.py (cross-cutting: array factor, CSV, CLI, edge cases)
     ├── test_array_evaluator.py
     ├── test_figures_of_merit.py (shared directivity / HPBW / sidelobe helpers, plot geometry)
     ├── test_validation.py     (CLI input validation)
+    ├── test_large_arrays.py   (N up to 50,000: FFT sweep, directivity, syntheses)
+    ├── test_package.py        (package layout, version, python -m)
     ├── test_window_def.py     (--window-def sampling for Hann / Hamming / Blackman)
     ├── test_normalization.py
     ├── test_uniform_array.py
@@ -176,8 +214,12 @@ ArrayCalculator/
 ```
 
 ```
-array_calculator.py       Main entry point. Builds the CLI and dispatches
-                          to the synthesis classes (ArrayCalculator class).
+__init__.py               Package version and the public names
+                          (ArrayCalculator, ArrayEvaluator, main, ...).
+__main__.py               `python -m arraycalculator`.
+array_calculator.py       Builds the CLI, validates the arguments and
+                          dispatches to the synthesis classes
+                          (ArrayCalculator class, main()).
 array_common.py           Shared base class (ArrayCommon): printing helpers,
                           frequency/spacing reporting, array-factor
                           computation, CSV export, and plotting (polar/rect).
@@ -220,13 +262,13 @@ in one place.
 ## Usage
 
 ```
-usage: array_calculator.py [--help] [--version]
-                           {uniform_array,binomial_array,triangular_array,
-                            bartlett_array,cosine_array,cosine_squared_array,
-                            hann_array,hamming_array,blackman_array,kaiser_array,
-                            dolph_tschebyscheff,taylor_array,villeneuve_array,
-                            woodward_lawson_array,evaluate}
-                           ...
+usage: arraycalculator [--help] [--version]
+                       {uniform_array,binomial_array,triangular_array,
+                        bartlett_array,cosine_array,cosine_squared_array,
+                        hann_array,hamming_array,blackman_array,kaiser_array,
+                        dolph_tschebyscheff,taylor_array,villeneuve_array,
+                        woodward_lawson_array,evaluate}
+                       ...
 
 Array Calculator
 
@@ -251,11 +293,21 @@ only the output and plotting arguments (`--verbose`, `--csv`, `--plot`,
 geometry CSV defines the array; passing `-N`, `-d`, `--scan`, `-f`, `-u` or
 `--norm` to it is an error.
 
-Inputs are checked up front: `-N` must be at least 2, `-d` and `-f` positive,
-`--scan` within 0..180, `-sll` positive, `-nbar` at least 1 (and at most
-`(N+1)//2` for Villeneuve), `-beta` non-negative, and the Woodward-Lawson
-`--sector` positive with a non-negative `--floor`. Bad values stop with an
-argparse error rather than a crash or a NaN.
+Inputs are checked up front: `-N` must be between 2 and 50,000, `-d` and `-f`
+positive, `--scan` within 0..180, `-sll` positive, `-nbar` at least 1 (and at
+most `(N+1)//2` for Villeneuve), `-beta` non-negative, and the Woodward-Lawson
+`--sector` positive with a non-negative `--floor`; `nan` and `inf` are refused
+everywhere. The directory of a `--csv` or `--save` path must exist,
+`--show-elements` and `--plot-style` need `--plot` or `--save`, and plotting
+needs matplotlib installed. Bad values stop with an argparse error rather than
+a crash or a NaN.
+
+Anything that goes wrong while running -- an unreadable geometry file, a
+taper that leaves no excited element at this `-N` (e.g. `bartlett_array -N 2`),
+an aperture too long to analyse -- is reported the same way: one
+`arraycalculator: error: ...` line on stderr and exit status 2, never a
+traceback. Code that calls the `ArrayCalculator` class directly gets the
+underlying `ValueError` / `OSError` instead.
 
 `hann_array`, `hamming_array` and `blackman_array` also take
 `--window-def {aperture,symmetric}` (see Examples).
@@ -263,7 +315,7 @@ argparse error rather than a crash or a NaN.
 ```
   --help                Show this help message and exit
   --verbose             Print extra synthesis detail (raw amplitudes, etc.)
-  -N, --elements N      Number of array elements (required)
+  -N, --elements N      Number of array elements (required; 2 to 50000)
   -f, --frequency F     Frequency in Hz (optional; gives physical spacing)
   -d, --spacing D       Element spacing as a fraction of wavelength (default 0.5)
   --scan SCAN           Beam steering angle in degrees (default 90 = broadside)
@@ -273,10 +325,11 @@ argparse error rather than a crash or a NaN.
   --plot                Plot radiation pattern (requires matplotlib)
   --plot-style {polar,rect,both}
                         Plot layout: polar dial, rectangular dB, or both
-                        (default both)
+                        (default both; needs --plot or --save)
   --show-elements       Add an element-layout panel beneath the pattern plot
                         (amplitude as stem height, per-element phase as marker
-                        color); composes with --plot-style
+                        color); composes with --plot-style; needs --plot or
+                        --save
   --save SAVE           Save the plot to this path instead of opening a window
                         (implies --plot; works without a display)
   --variable_return     Return variables instead of printing
@@ -284,8 +337,31 @@ argparse error rather than a crash or a NaN.
                         (default center; dolph_tschebyscheff defaults to edge)
 ```
 
-A warning is printed when the pattern has a grating lobe (a second lobe within
-3 dB of the main beam), typically from wide spacing combined with steering.
+A warning (`[!] Warning: ...`) is printed when a result should not be taken
+at face value:
+
+* the pattern has a grating lobe (a second lobe within 3 dB of the main beam),
+  typically from wide spacing combined with steering;
+* a Taylor design misses its sidelobe level by more than 1 dB, because `-nbar`
+  is below the minimum for that level or too large for `-N`;
+* an unequally spaced aperture is too long for its pattern to be sampled
+  finely.
+
+With `--variable_return` nothing is printed, so the same warnings are raised
+through Python's `warnings` module as `arraycalculator.ArrayWarning` (shown on
+stderr by default; a caller can capture them or turn them into errors).
+
+**Array size.** Up to 50,000 elements are accepted. Equally spaced arrays of
+any size up to that limit run in about a second: once an aperture passes
+roughly 800 wavelengths the pattern is swept with an FFT rather than by direct
+summation, so the beam stays resolved (a 50,000-element array has a 0.002
+degree beam). An unequally spaced geometry given to `evaluate` has no such
+shortcut; several thousand elements take tens of seconds, and beyond that the
+figures come with the warning above.
+
+**Units.** Wavelength and physical spacing are printed in the `-u` unit and
+use the exact speed of light, `C_LIGHT = 299 792 458 m/s` (defined once in
+`array_common.py`).
 
 
 ### CLI vs Scripting Comparison
@@ -293,11 +369,12 @@ A warning is printed when the pattern has a grating lobe (a second lobe within
 This section has example comparisons of what the CLI and scripting input 
 look like. This is typically used when integrating the calculator 
 into other programs without losing the CLI functionality or heavily adapting
-existing code. This is also common for manual unit testing.
+existing code. This is also common for manual unit testing. The script
+snippets assume `from arraycalculator import ArrayCalculator`.
 
 **Uniform array (reference case), physical spacing from frequency**
 
-CLI input: `python array_calculator.py uniform_array -N 10 -f 3e9`
+CLI input: `python -m arraycalculator uniform_array -N 10 -f 3e9`
 
 Script:
 ```Python
@@ -309,7 +386,7 @@ Results:
 ```sh
 [*] N = 10
 [*] Amplitudes (normalized) = [1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000]
-[*] Wavelength = 10.00 centimeter
+[*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
 [*] HPBW = 10.21 deg
 [*] Directivity = 10
@@ -319,7 +396,7 @@ Results:
 
 **Binomial array, verbose (also prints raw Pascal-triangle amplitudes)**
 
-CLI input: `python array_calculator.py binomial_array -N 6 -f 3e9 --verbose`
+CLI input: `python -m arraycalculator binomial_array -N 6 -f 3e9 --verbose`
 
 Script:
 ```Python
@@ -332,16 +409,18 @@ Results:
 [*] N = 6
 [*] Amplitudes (raw) = [1.000, 5.000, 10.000, 10.000, 5.000, 1.000]
 [*] Amplitudes (normalized) = [0.100, 0.500, 1.000, 1.000, 0.500, 0.100]
-[*] Wavelength = 10.00 centimeter
+[*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
-[*] HPBW = 27.16 deg
-[*] Directivity = 4.34
-[*] Directivity = 6.37 dB
+[*] HPBW = 27.10 deg
+[*] Directivity = 4.06
+[*] Directivity = 6.09 dB
+[*] HPBW (closed-form approx.) = 27.16 deg
+[*] Directivity (closed-form approx.) = 6.37 dB
 ```
 
 **Dolph-Tschebyscheff, -26 dB sidelobes, edge-normalized**
 
-CLI input: `python array_calculator.py dolph_tschebyscheff -N 10 -sll 26 --norm edge`
+CLI input: `python -m arraycalculator dolph_tschebyscheff -N 10 -sll 26 --norm edge`
 
 Script:
 ```Python
@@ -355,13 +434,14 @@ Results:
 [*] Sidelobe level = 26.00 dB
 [*] Amplitudes (edge-normalized) = [1.000, 1.355, 1.968, 2.479, 2.769, 2.769, 2.479, 1.968, 1.355, 1.000]
 [*] Element spacing d = 0.50 lambda
-[*] Directivity = 9.19
-[*] Directivity = 9.63 dB
+[*] HPBW = 12.35 deg
+[*] Directivity = 8.93
+[*] Directivity = 9.51 dB
 ```
 
 **Dolph-Tschebyscheff, center-normalized variant**
 
-CLI input: `python array_calculator.py dolph_tschebyscheff -N 12 -sll 30 --norm center`
+CLI input: `python -m arraycalculator dolph_tschebyscheff -N 12 -sll 30 --norm center`
 
 Script:
 ```Python
@@ -375,13 +455,14 @@ Results:
 [*] Sidelobe level = 30.00 dB
 [*] Amplitudes (center-normalized) = [0.264, 0.377, 0.572, 0.763, 0.915, 1.000, 1.000, 0.915, 0.763, 0.572, 0.377, 0.264]
 [*] Element spacing d = 0.50 lambda
-[*] Directivity = 10.45
-[*] Directivity = 10.19 dB
+[*] HPBW = 10.78 deg
+[*] Directivity = 10.23
+[*] Directivity = 10.10 dB
 ```
 
 **Triangular taper, save a polar plot with the element-layout panel (headless-safe)**
 
-CLI input: `python array_calculator.py triangular_array -N 16 --save tri.png --plot-style polar --show-elements`
+CLI input: `python -m arraycalculator triangular_array -N 16 --save tri.png --plot-style polar --show-elements`
 
 Script:
 ```Python
@@ -410,7 +491,7 @@ panel across the bottom.
 
 **Steer the beam to 60 degrees (works on any array)**
 
-CLI input: `python array_calculator.py dolph_tschebyscheff -N 8 -sll 25 --scan 60 --verbose`
+CLI input: `python -m arraycalculator dolph_tschebyscheff -N 8 -sll 25 --scan 60 --verbose`
 
 Script:
 ```Python
@@ -427,17 +508,18 @@ Results:
 [*] Amplitudes (raw) = [1.198, 1.852, 2.671, 3.170, 3.170, 2.671, 1.852, 1.198]
 [*] Amplitudes (edge-normalized) = [1.000, 1.546, 2.230, 2.647, 2.647, 2.230, 1.546, 1.000]
 [*] Element spacing d = 0.50 lambda
+[*] HPBW = 17.89 deg
 [*] Directivity = 7.17
 [*] Directivity = 8.56 dB
 ```
 
-(At broadside this array reports the Balanis closed form, 8.72 dB. Steered
-off broadside, the closed form no longer applies and the directivity is
-integrated from the pattern.)
+(The directivity is integrated from the pattern at every scan angle. The
+Balanis closed form, which applies only at broadside with `d = lambda/2`, is
+printed there as an extra "closed-form approx." line under `--verbose`.)
 
 **Ordinary endfire: steer to the array axis (use closer spacing)**
 
-CLI input: `python array_calculator.py uniform_array -N 10 -d 0.25 --scan 0`
+CLI input: `python -m arraycalculator uniform_array -N 10 -d 0.25 --scan 0`
 
 Script:
 ```Python
@@ -457,7 +539,7 @@ Results:
 
 **Export the radiation pattern to CSV (with steering)**
 
-CLI input: `python array_calculator.py dolph_tschebyscheff -N 8 -sll 25 --csv pattern.csv --scan 60`
+CLI input: `python -m arraycalculator dolph_tschebyscheff -N 8 -sll 25 --csv pattern.csv --scan 60`
 
 Script:
 ```Python
@@ -471,6 +553,7 @@ Results:
 [*] Sidelobe level = 25.00 dB
 [*] Amplitudes (edge-normalized) = [1.000, 1.546, 2.230, 2.647, 2.647, 2.230, 1.546, 1.000]
 [*] Element spacing d = 0.50 lambda
+[*] HPBW = 17.89 deg
 [*] Directivity = 7.17
 [*] Directivity = 8.56 dB
 [*] Pattern CSV generated: pattern.csv
@@ -480,7 +563,7 @@ The output `pattern.csv` has the columns `theta_deg`, `AF_linear`, `AF_dB`.
 
 **Return variables instead of printing, then read them back**
 
-CLI input: `python array_calculator.py binomial_array -N 6 --variable_return`
+CLI input: `python -m arraycalculator binomial_array -N 6 --variable_return`
 
 Script:
 ```Python
@@ -505,7 +588,7 @@ The typical parameters from the calculator are not displayed.
 This example uses the provided `example_data/geometry.csv` file. 
 
 
-CLI input: `python array_calculator.py evaluate -g ./example_data/geometry.csv --variable_return`
+CLI input: `python -m arraycalculator evaluate -g ./example_data/geometry.csv --variable_return`
 
 Script:
 ```Python
@@ -518,9 +601,9 @@ Results:
 
 ```sh
 {'N': 8, 'positions': array([0. , 0.5, 1. , 1.5, 2. , 2.5, 3. , 3.5]), 'amplitudes': array([1., 1., 1., 1., 1., 1., 1., 1.]), 'phases': array([0., 0., 0., 0., 0., 0., 0., 0.]), 'theta_deg': array([0.000000e+00, 4.500000e-03, 9.000000e-03, ..., 1.799910e+02,
-1.799955e+02, 1.800000e+02], shape=(40001,)), 'af_norm': array([6.12323400e-17, 4.84473090e-09, 1.93789229e-08, ...,
-1.93789229e-08, 4.84473090e-09, 6.12323400e-17], shape=(40001,)), 'af_db': array([-240.        , -166.29460682, -154.25340732, ..., -154.25340732,
--166.29460682, -240.        ], shape=(40001,)), 'peak_theta_deg': 90.0, 'hpbw_deg': 12.807000000000002, 'peak_sidelobe_db': -12.79734783921733, 'directivity': np.float64(8.0), 'directivity_db': 9.030899869919436}
+       1.799955e+02, 1.800000e+02], shape=(40001,)), 'af_norm': array([6.12323400e-17, 4.84473090e-09, 1.93789229e-08, ...,
+       1.93789229e-08, 4.84473090e-09, 6.12323400e-17], shape=(40001,)), 'af_db': array([-240.        , -166.29460682, -154.25340732, ..., -154.25340732,
+       -166.29460682, -240.        ], shape=(40001,)), 'peak_theta_deg': 90.0, 'hpbw_deg': 12.8025253358295, 'peak_sidelobe_db': -12.79734783921733, 'directivity': 8.0, 'directivity_db': 9.030899869919436}
 ```
 
  The resulting dict contains all data and the parameters that are typically printed out in the display.
@@ -540,13 +623,13 @@ the *shape* of the beam, and `--scan` sets *where it points*.
 
 ```
 # broadside (default)
-python array_calculator.py uniform_array -N 10
+python -m arraycalculator uniform_array -N 10
 
 # steered to 60 degrees
-python array_calculator.py dolph_tschebyscheff -N 8 -sll 25 --scan 60
+python -m arraycalculator dolph_tschebyscheff -N 8 -sll 25 --scan 60
 
 # ordinary endfire: steer all the way to the array axis
-python array_calculator.py uniform_array -N 10 -d 0.25 --scan 0
+python -m arraycalculator uniform_array -N 10 -d 0.25 --scan 0
 ```
 
 **Endfire is just `--scan 0` (or `--scan 180`).** There is no separate "endfire
@@ -561,11 +644,15 @@ image at `180 - scan` merging into it, which distorts the pattern near endfire.
 **Directivity is the exact array-factor (isotropic-element) value at any scan
 angle and spacing.** It is integrated from the pattern, so it follows the beam
 to endfire (ordinary endfire comes out near `4 N d / lambda`, about twice
-broadside) and drops correctly when grating lobes appear. The binomial and
-Dolph-Tschebyscheff arrays report their textbook closed forms only at
-`d = lambda/2` broadside, where those forms apply. HPBW is read from the
+broadside) and drops correctly when grating lobes appear. HPBW is read from the
 pattern; at or near endfire it is the full width of the beam in the plane cut
-(the pattern is mirror-symmetric about the array axis).
+(the pattern is mirror-symmetric about the array axis). This holds for every
+array, so the reported values never jump as `-d` or `--scan` change. The
+binomial and Dolph-Tschebyscheff textbook closed forms (`HPBW = 1.06/sqrt(N-1)`,
+`D0 = 1.77 sqrt(N)`, and the Balanis beam-broadening formula) are approximations
+that only apply at `d = lambda/2` broadside; there, `--verbose` prints them as
+"closed-form approx." lines next to the exact values (binomial N=6: 6.37 dB
+closed form, 6.09 dB exact).
 
 **Real element patterns are not modeled** -- this one is left to the user, by
 design. The tool computes the array factor only, treating every element as
@@ -588,11 +675,11 @@ phase increment to the excitations yourself if you need it.
 `blackman_array` take only the common arguments. For example:
 
 ```
-python array_calculator.py triangular_array -N 16
-python array_calculator.py bartlett_array -N 16
-python array_calculator.py blackman_array -N 20 --plot --plot-style polar
-python array_calculator.py hamming_array -N 16 --save hamming.png
-python array_calculator.py hamming_array -N 16 --save hamming.png --show-elements
+python -m arraycalculator triangular_array -N 16
+python -m arraycalculator bartlett_array -N 16
+python -m arraycalculator blackman_array -N 20 --plot --plot-style polar
+python -m arraycalculator hamming_array -N 16 --save hamming.png
+python -m arraycalculator hamming_array -N 16 --save hamming.png --show-elements
 ```
 
 ### Dolph-Tschebyscheff Usage
@@ -602,7 +689,7 @@ applies, but unlike the other arrays it defaults to `edge` here, since
 Dolph-Tschebyscheff coefficients are conventionally reported edge-normalized.
 
 ```
-usage: array_calculator.py dolph_tschebyscheff [common args]
+usage: arraycalculator dolph_tschebyscheff [common args]
                                                -sll SIDELOBE_LEVEL
                                                [--norm {edge,center}]
 
@@ -617,7 +704,7 @@ usage: array_calculator.py dolph_tschebyscheff [common args]
 Adds `-sll` (required) and `-nbar` to the common arguments.
 
 ```
-usage: array_calculator.py taylor_array [common args]
+usage: arraycalculator taylor_array [common args]
                                         -sll SIDELOBE_LEVEL [-nbar NBAR]
 
   -sll, --sidelobe_level SIDELOBE_LEVEL
@@ -636,7 +723,7 @@ and moderate N this lands the near-in sidelobes on the design level more
 accurately than sampled Taylor; the two converge as N grows.
 
 ```
-usage: array_calculator.py villeneuve_array [common args]
+usage: arraycalculator villeneuve_array [common args]
                                             -sll SIDELOBE_LEVEL [-nbar NBAR]
 
   -sll, --sidelobe_level SIDELOBE_LEVEL
@@ -655,7 +742,7 @@ spheroidal optimum, and a useful bridge between the fixed tapers and the
 parametric synthesis methods.
 
 ```
-usage: array_calculator.py kaiser_array [common args] [-beta BETA]
+usage: arraycalculator kaiser_array [common args] [-beta BETA]
 
   -beta, --beta BETA    Kaiser shape parameter (larger = lower sidelobes, wider
                         beam; default 6.0)
@@ -681,7 +768,7 @@ radar ground-coverage pattern).
   gets only `--floor`.
 
 ```
-usage: array_calculator.py woodward_lawson_array [common args]
+usage: arraycalculator woodward_lawson_array [common args]
                                                  [--shape {flat_top,cosecant_squared}]
                                                  [--sector SECTOR] [--floor FLOOR]
 
@@ -709,7 +796,7 @@ with an external optimizer: the optimizer proposes a geometry, the evaluator
 scores it. No optimizer lives in the calculator.
 
 ```
-usage: array_calculator.py evaluate [output/plot args] -g GEOMETRY_CSV
+usage: arraycalculator evaluate [output/plot args] -g GEOMETRY_CSV
 
   -g, --geometry GEOMETRY_CSV
                         Geometry CSV with columns:
@@ -753,11 +840,11 @@ un-normalized amplitudes and intermediate quantities.
 
 **Uniform array (reference case), 10 elements at 3 GHz:**
 ```
-python array_calculator.py uniform_array -N 10 -f 3e9
+python -m arraycalculator uniform_array -N 10 -f 3e9
 
 [*] N = 10
 [*] Amplitudes (normalized) = [1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000]
-[*] Wavelength = 10.00 centimeter
+[*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
 [*] HPBW = 10.21 deg
 [*] Directivity = 10
@@ -770,39 +857,42 @@ sidelobes of the distributions here, making it the natural baseline.
 
 **Binomial array, 6 elements at 3 GHz:**
 ```
-python array_calculator.py binomial_array -N 6 -f 3e9 --verbose
+python -m arraycalculator binomial_array -N 6 -f 3e9 --verbose
 
 [*] N = 6
 [*] Amplitudes (raw) = [1.000, 5.000, 10.000, 10.000, 5.000, 1.000]
 [*] Amplitudes (normalized) = [0.100, 0.500, 1.000, 1.000, 0.500, 0.100]
-[*] Wavelength = 10.00 centimeter
+[*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
-[*] HPBW = 27.16 deg
-[*] Directivity = 4.34
-[*] Directivity = 6.37 dB
+[*] HPBW = 27.10 deg
+[*] Directivity = 4.06
+[*] Directivity = 6.09 dB
+[*] HPBW (closed-form approx.) = 27.16 deg
+[*] Directivity (closed-form approx.) = 6.37 dB
 ```
 
 **Dolph-Tschebyscheff, 10 elements, -26 dB sidelobes:**
 ```
-python array_calculator.py dolph_tschebyscheff -N 10 -sll 26 --norm edge
+python -m arraycalculator dolph_tschebyscheff -N 10 -sll 26 --norm edge
 
 [*] N = 10
 [*] Sidelobe level = 26.00 dB
 [*] Amplitudes (edge-normalized) = [1.000, 1.355, 1.968, 2.479, 2.769, 2.769, 2.479, 1.968, 1.355, 1.000]
 [*] Element spacing d = 0.50 lambda
-[*] Directivity = 9.19
-[*] Directivity = 9.63 dB
+[*] HPBW = 12.35 deg
+[*] Directivity = 8.93
+[*] Directivity = 9.51 dB
 ```
 
 
 
 **Triangular taper, 10 elements at 3 GHz:**
 ```
-python array_calculator.py triangular_array -N 10 -f 3e9
+python -m arraycalculator triangular_array -N 10 -f 3e9
 
 [*] N = 10
 [*] Amplitudes (normalized) = [0.200, 0.400, 0.600, 0.800, 1.000, 1.000, 0.800, 0.600, 0.400, 0.200]
-[*] Wavelength = 10.00 centimeter
+[*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
 [*] HPBW = 13.46 deg
 [*] Directivity = 8.18
@@ -811,7 +901,7 @@ python array_calculator.py triangular_array -N 10 -f 3e9
 
 **Taylor n-bar array, 20 elements, -30 dB near-in sidelobes, nbar = 6:**
 ```
-python array_calculator.py taylor_array -N 20 -sll 30 -nbar 6 --verbose
+python -m arraycalculator taylor_array -N 20 -sll 30 -nbar 6 --verbose
 
 [*] N = 20
 [*] Sidelobe level = 30.00 dB
@@ -833,7 +923,7 @@ efficiency.
 
 **Villeneuve n-bar array, 20 elements, -30 dB near-in sidelobes, nbar = 6:**
 ```
-python array_calculator.py villeneuve_array -N 20 -sll 30 -nbar 6
+python -m arraycalculator villeneuve_array -N 20 -sll 30 -nbar 6
 
 [*] N = 20
 [*] Sidelobe level = 30.00 dB
@@ -852,7 +942,7 @@ shrinks.
 
 **Bartlett taper, 16 elements:**
 ```
-python array_calculator.py bartlett_array -N 16
+python -m arraycalculator bartlett_array -N 16
 
 [*] N = 16
 [*] Amplitudes (normalized) = [0.000, 0.143, 0.286, 0.429, 0.571, 0.714, 0.857, 1.000, 1.000, 0.857, 0.714, 0.571, 0.429, 0.286, 0.143, 0.000]
@@ -867,7 +957,7 @@ exactly 0, unlike `triangular_array`, which keeps them nonzero.
 
 **Kaiser taper, 16 elements, beta = 8:**
 ```
-python array_calculator.py kaiser_array -N 16 -beta 8
+python -m arraycalculator kaiser_array -N 16 -beta 8
 
 [*] N = 16
 [*] beta = 8
@@ -883,7 +973,7 @@ approaches the uniform array.
 
 **Woodward-Lawson flat-top beam, 20 elements, +/-30 deg sector:**
 ```
-python array_calculator.py woodward_lawson_array -N 20 --shape flat_top --sector 30
+python -m arraycalculator woodward_lawson_array -N 20 --shape flat_top --sector 30
 
 [*] N = 20
 [*] Target shape = flat_top
@@ -903,7 +993,7 @@ a pencil beam. For the radar ground-coverage pattern use, for example,
 
 **Evaluate an arbitrary geometry from a CSV:**
 ```
-python array_calculator.py evaluate -g geometry.csv
+python -m arraycalculator evaluate -g example_data/geometry.csv
 
 [*] N = 8
 [*] Positions (lambda) = [0.000, 0.500, 1.000, 1.500, 2.000, 2.500, 3.000, 3.500]
@@ -917,7 +1007,7 @@ python array_calculator.py evaluate -g geometry.csv
 
 **Hamming taper, 16 elements:**
 ```
-python array_calculator.py hamming_array -N 16
+python -m arraycalculator hamming_array -N 16
 
 [*] N = 16
 [*] Amplitudes (normalized) = [0.090, 0.159, 0.287, 0.454, 0.635, 0.803, 0.931, 1.000, 1.000, 0.931, 0.803, 0.635, 0.454, 0.287, 0.159, 0.090]
@@ -929,7 +1019,7 @@ python array_calculator.py hamming_array -N 16
 
 **Blackman taper, 16 elements:**
 ```
-python array_calculator.py blackman_array -N 16
+python -m arraycalculator blackman_array -N 16
 
 [*] N = 16
 [*] Amplitudes (normalized) = [0.004, 0.035, 0.113, 0.253, 0.451, 0.678, 0.880, 1.000, 1.000, 0.880, 0.678, 0.451, 0.253, 0.113, 0.035, 0.004]
@@ -959,22 +1049,34 @@ ways:
   edges sit on its 0.08 pedestal. Use this to match DSP-style window tables.
 
 ```
-python array_calculator.py hann_array -N 16 --window-def symmetric
+python -m arraycalculator hann_array -N 16 --window-def symmetric
 ```
 
 **Return variables instead of printing** (for use as a library):
 ```
-python array_calculator.py binomial_array -N 6 --variable_return
+python -m arraycalculator binomial_array -N 6 --variable_return
 ```
 
 With `--variable_return` the calculator suppresses printing and the
 `ArrayCalculator` object exposes the computed values via `getCalcedParams()`
 -- handy when driving the synthesis from other code rather than the terminal.
 
+What comes back:
+
+| Subcommand | `getCalcedParams()` |
+|---|---|
+| every taper, `binomial_array`, `kaiser_array`, `taylor_array`, `villeneuve_array` | `(amplitudes, hpbw_deg, directivity_dB)` |
+| `dolph_tschebyscheff` | `(amplitudes, hpbw_deg, directivity_dB, R, z0)` |
+| `woodward_lawson_array` | `(amplitudes, phase_deg, directivity_dB)` -- a shaped beam has no single HPBW; the per-element phases are part of the design |
+| `evaluate` | a dict (see above) |
+
+`amplitudes` are normalized per `--norm`; `hpbw_deg` is `None` if the pattern
+has no half-power crossing.
+
 
 **Export the pattern to CSV and steer the beam to 60 degrees:**
 ```
-python array_calculator.py dolph_tschebyscheff -N 8 -sll 25 --csv pattern.csv --scan 60
+python -m arraycalculator dolph_tschebyscheff -N 8 -sll 25 --csv pattern.csv --scan 60
 ```
 
 The CSV contains three columns: `theta_deg`, `AF_linear`, and `AF_dB`:
@@ -1010,11 +1112,11 @@ where opening a window would otherwise fail):
 
 ```sh
 # open an interactive window with both polar and rectangular views
-python array_calculator.py dolph_tschebyscheff -N 10 -sll 26 --plot
+python -m arraycalculator dolph_tschebyscheff -N 10 -sll 26 --plot
 # just the polar dial
-python array_calculator.py hamming_array -N 20 --plot --plot-style polar
+python -m arraycalculator hamming_array -N 20 --plot --plot-style polar
 # save a rectangular dB plot to a file, no display needed
-python array_calculator.py blackman_array -N 24 --save blackman.png --plot-style rect
+python -m arraycalculator blackman_array -N 24 --save blackman.png --plot-style rect
 ```
 
 The polar view is a full 360 deg dial: the swept 0-180 deg pattern on the top
@@ -1037,11 +1139,11 @@ additive and off by default, and it composes with any `--plot-style`:
 
 ```sh
 # taper shape under the pattern
-python array_calculator.py hamming_array -N 16 --save hamming_elements.png --show-elements
+python -m arraycalculator hamming_array -N 16 --save hamming_elements.png --show-elements
 # both views on top, element panel (with phase coloring) across the bottom
-python array_calculator.py hamming_array -N 16 --scan 60 --save steered.png --plot-style both --show-elements
+python -m arraycalculator hamming_array -N 16 --scan 60 --save steered.png --plot-style both --show-elements
 # evaluator geometry: the panel exposes the (possibly non-uniform) spacing
-python array_calculator.py evaluate -g example_data/geometry_nonuniform.csv --save geom.png --plot-style polar --show-elements
+python -m arraycalculator evaluate -g example_data/geometry_nonuniform.csv --save geom.png --plot-style polar --show-elements
 ```
 
 For an equally spaced broadside array the panel is a simple even row of stems;
@@ -1127,8 +1229,12 @@ Coverage includes:
 * CLI dispatch, defaults, `--variable_return`, and argument validation
   (out-of-range inputs, and flags `evaluate` does not use)
 
-Running `pytest` requires `pytest` in addition to the project's `numpy` and
-`pint` dependencies.
+Running `pytest` requires `pytest` and `matplotlib` in addition to the
+project's `numpy` and `pint` dependencies (`pip install -r requirements-dev.txt`).
+It works from a plain checkout; the package does not have to be installed.
+The same suite runs on GitHub Actions for Python 3.12 and 3.13, against both
+the pinned and the latest dependency versions, along with a build-and-run
+check of the wheel (`.github/workflows/tests.yml`).
 
 
 ## Architecture and Flow
@@ -1225,8 +1331,10 @@ pipeline that turns excitations into a pattern, figures of merit, and output.
 * **Hansen-Woodyard** increased-directivity endfire is not provided as a mode
   (see [Beam steering and endfire](#beam-steering-and-endfire)); it can still be
   *evaluated* by passing the appropriate per-element phases to the evaluator.
-* **Directivity near endfire** is reported from the broadside formula and is not
-  valid as the scan angle approaches the array axis (see the steering section).
+* **Grating lobes and HPBW.** When a grating lobe is exactly as high as the
+  main beam (e.g. `d = lambda` at broadside), HPBW is measured on whichever of
+  the equal lobes comes first in the sweep; the grating-lobe warning is the
+  signal that the figures no longer describe a single beam.
 * **Woodward-Lawson defaults** (sector, floor, the in-sector ripple vs. N
   tradeoff) are reasonable but not yet tuned against worked teaching examples.
 * The staged `windowed_array.py` consolidation is not yet wired into the CLI.

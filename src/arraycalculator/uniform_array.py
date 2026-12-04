@@ -12,7 +12,7 @@
 from math import log10, sqrt, radians, degrees, asin, pi
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 class UniformArray(ArrayCommon):

@@ -1,31 +1,34 @@
 #! /usr/bin/python3
 
 ##--------------------------------------------------------------------\
-#   ArrayCalculator  hamming_array.py
+#   ArrayCalculator  blackman_array.py
 #
-#   Hamming linear array: a(n) = 0.54 + 0.46 cos(2 pi p). The pedestal is
-#   tuned to cancel the nearest sidelobe, pushing the peak sidelobe down
-#   to roughly -40 to -42 dB (it improves with N). Unlike Hann, the far
-#   sidelobes do not decay as fast because the edge amplitudes are not
-#   driven to zero. Reference: Balanis, Antenna Theory; Harris (1978).
+#   Blackman linear array: a three-term cosine taper,
+#   a(n) = 0.42 + 0.5 cos(2 pi p) + 0.08 cos(4 pi p). The extra term
+#   suppresses sidelobes to roughly -56 to -58 dB -- the lowest of the
+#   closed-form tapers here -- at the cost of the widest main beam and
+#   lowest aperture efficiency. Reference: Balanis, Antenna Theory;
+#   Harris (1978).
 ##--------------------------------------------------------------------\
 
 from math import log10, sqrt, radians, degrees, pi
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
-class HammingArray(ArrayCommon):
+class BlackmanArray(ArrayCommon):
     def __init__(self, args):
         super().__init__(args)
         self.args = args
 
     # --- synthesis -----------------------------------------------------
     def amplitudes(self, N):
-        # Raised cosine with the classic 0.54/0.46 Hamming pedestal.
+        # Classic (unexact) Blackman three-term coefficients.
         x = self.window_x(N)   # n/N (default) or n/(N-1); see --window-def
-        return 0.54 + 0.46 * np.cos(2.0 * pi * x)
+        return (0.42
+                + 0.5 * np.cos(2.0 * pi * x)
+                + 0.08 * np.cos(4.0 * pi * x))
 
     def hpbw(self, N):
         amps = self.amplitudes(N)
@@ -37,7 +40,7 @@ class HammingArray(ArrayCommon):
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
     # --- driver --------------------------------------------------------
-    def hamming_array_calculator(self):
+    def blackman_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
 
@@ -59,7 +62,7 @@ class HammingArray(ArrayCommon):
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Hamming Array (N=%d)" % N,
+            self.plot_pattern(amps_norm, title="Blackman Array (N=%d)" % N,
                               style=getattr(self.args, "plot_style", "both"))
 
         if self.args.variable_return:

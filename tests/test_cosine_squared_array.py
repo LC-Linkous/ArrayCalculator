@@ -10,8 +10,8 @@
 import numpy as np
 import pytest
 
-from cosine_squared_array import CosineSquaredArray
-from array_calculator import ArrayCalculator
+from arraycalculator.cosine_squared_array import CosineSquaredArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 

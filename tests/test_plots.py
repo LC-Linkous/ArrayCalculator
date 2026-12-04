@@ -23,7 +23,7 @@ matplotlib.use("Agg")  # headless backend: no display needed, just files
 
 import pytest
 
-from array_calculator import ArrayCalculator
+from arraycalculator.array_calculator import ArrayCalculator
 
 
 # Each array and the extra CLI args it needs beyond -N. The parametric

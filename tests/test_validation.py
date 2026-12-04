@@ -12,9 +12,9 @@
 import numpy as np
 import pytest
 
-from array_calculator import ArrayCalculator
-from villeneuve_array import VilleneuveArray
-from dolph_tschebyscheff import DolphTschebyscheff
+from arraycalculator.array_calculator import ArrayCalculator
+from arraycalculator.villeneuve_array import VilleneuveArray
+from arraycalculator.dolph_tschebyscheff import DolphTschebyscheff
 from test_helpers import make_args
 
 
@@ -89,3 +89,108 @@ def test_villeneuve_max_nbar_still_hits_sll():
     amps, _, _ = v.amplitudes(11, 25, 6)
     theta, _, af_db = v.pattern_sweep(amps, n_points=20001)
     assert v.peak_sidelobe(theta, af_db) < -24.0
+
+
+# ----------------------------------------------------------------------
+# Tapers whose zeros land on the elements
+# ----------------------------------------------------------------------
+ALL_ZERO = [
+    ["bartlett_array", "-N", "2"],
+    ["hann_array", "-N", "2", "--window-def", "symmetric"],
+    ["blackman_array", "-N", "2", "--window-def", "symmetric"],
+]
+
+
+@pytest.mark.parametrize("argv", ALL_ZERO)
+def test_all_zero_taper_raises_clear_error(argv):
+    # Used to die inside log10 with "math domain error" (or, for Blackman,
+    # normalise 1e-17 of rounding noise into a fake uniform array).
+    shell = ArrayCalculator(argv)
+    with pytest.raises(ValueError, match="zero amplitude"):
+        shell.main(shell.getArgs())
+
+
+@pytest.mark.parametrize("argv", ALL_ZERO)
+def test_all_zero_taper_is_a_clean_cli_error(argv, capsys):
+    from arraycalculator.array_calculator import main
+    with pytest.raises(SystemExit) as e:
+        main(argv)
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "zero amplitude" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("argv", [
+    ["bartlett_array", "-N", "3"],
+    ["hann_array", "-N", "3", "--window-def", "symmetric"],
+])
+def test_single_excited_element_is_reported_not_called_a_grating_lobe(argv, capsys):
+    shell = ArrayCalculator(argv)
+    shell.main(shell.getArgs())
+    out = capsys.readouterr().out
+    assert "only one element is excited" in out
+    assert "grating lobe" not in out
+
+
+# ----------------------------------------------------------------------
+# Non-finite numbers, output paths, plot-only flags
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("argv,needle", [
+    (["uniform_array", "-N", "8", "-d", "inf"], "spacing"),
+    (["uniform_array", "-N", "8", "-d", "nan"], "spacing"),
+    (["uniform_array", "-N", "8", "--scan", "nan"], "scan"),
+    (["uniform_array", "-N", "8", "-f", "inf"], "frequency"),
+    (["dolph_tschebyscheff", "-N", "8", "-sll", "inf"], "-sll"),
+    (["kaiser_array", "-N", "8", "-beta", "inf"], "beta"),
+    (["woodward_lawson_array", "-N", "16", "--sector", "inf"], "sector"),
+    (["woodward_lawson_array", "-N", "16", "--floor", "nan"], "floor"),
+    (["uniform_array", "-N", "8", "--show-elements"], "--show-elements"),
+    (["uniform_array", "-N", "8", "--plot-style", "polar"], "--plot-style"),
+    (["uniform_array", "-N", "8", "--save", "/no/such/dir/x.png"], "directory does not exist"),
+    (["uniform_array", "-N", "8", "--csv", "/no/such/dir/x.csv"], "directory does not exist"),
+])
+def test_more_bad_input_is_a_clean_cli_error(argv, needle, capsys):
+    with pytest.raises(SystemExit) as e:
+        ArrayCalculator(argv)
+    assert e.value.code == 2
+    assert needle in capsys.readouterr().err
+
+
+def test_output_path_that_is_a_directory(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        ArrayCalculator(["uniform_array", "-N", "8", "--csv", str(tmp_path)])
+    assert "is a directory" in capsys.readouterr().err
+
+
+def test_plot_flags_accepted_with_save(tmp_path):
+    out = tmp_path / "p.png"
+    shell = ArrayCalculator(["uniform_array", "-N", "8", "--save", str(out),
+                             "--show-elements", "--plot-style", "rect"])
+    shell.main(shell.getArgs())
+    assert out.stat().st_size > 0
+
+
+def test_plot_without_matplotlib_is_an_error(monkeypatch, capsys):
+    from arraycalculator import array_calculator
+    real = array_calculator.importlib.util.find_spec
+    monkeypatch.setattr(array_calculator.importlib.util, "find_spec",
+                        lambda name, *a: None if name == "matplotlib" else real(name, *a))
+    with pytest.raises(SystemExit) as e:
+        ArrayCalculator(["uniform_array", "-N", "8", "--plot"])
+    assert e.value.code == 2
+    assert "matplotlib" in capsys.readouterr().err
+
+
+def test_plot_pattern_without_matplotlib_raises(monkeypatch):
+    import builtins
+    from arraycalculator.uniform_array import UniformArray
+    real_import = builtins.__import__
+
+    def no_mpl(name, *a, **k):
+        if name.startswith("matplotlib"):
+            raise ImportError("No module named 'matplotlib'")
+        return real_import(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", no_mpl)
+    u = UniformArray(make_args(elements=8))
+    with pytest.raises(ImportError, match="plotting needs matplotlib"):
+        u.plot_pattern(u.amplitudes(8))

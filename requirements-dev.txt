@@ -1,0 +1,5 @@
+# Everything needed to run the test suite and draw plots:
+#   pip install -r requirements-dev.txt
+-r requirements.txt
+matplotlib==3.11.2    # optional at runtime: only --plot / --save use it
+pytest==9.2.0         # test suite

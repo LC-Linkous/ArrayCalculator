@@ -13,9 +13,9 @@
 import numpy as np
 import pytest
 
-from array_evaluator import ArrayEvaluator
-from uniform_array import UniformArray
-from array_calculator import ArrayCalculator
+from arraycalculator.array_evaluator import ArrayEvaluator
+from arraycalculator.uniform_array import UniformArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args
 
 
@@ -82,6 +82,68 @@ class TestEvaluatorCSV:
         res = shell.getCalcedParams()
         assert res["N"] == 8
         assert res["peak_theta_deg"] == pytest.approx(90.0, abs=0.5)
+
+
+class TestGeometryInputErrors:
+    def _write(self, tmp_path, text, name="g.csv", encoding="utf-8"):
+        p = tmp_path / name
+        p.write_bytes(text.encode(encoding))
+        return str(p)
+
+    def test_excel_utf8_bom_is_accepted(self, tmp_path):
+        # Excel's "CSV UTF-8" prefixes a byte-order mark; the header used to
+        # be read as "\ufeffposition_lambda" and rejected.
+        g = self._write(tmp_path, "position_lambda,amplitude\n0,1\n0.5,1\n",
+                        encoding="utf-8-sig")
+        pos, amps, ph = ArrayEvaluator.read_geometry_csv(g)
+        assert pos.tolist() == [0.0, 0.5] and amps.tolist() == [1.0, 1.0]
+
+    def test_blank_lines_are_skipped(self, tmp_path):
+        g = self._write(tmp_path, "position_lambda,amplitude\n0,1\n\n,\n0.5,2\n\n")
+        pos, amps, _ = ArrayEvaluator.read_geometry_csv(g)
+        assert pos.tolist() == [0.0, 0.5] and amps.tolist() == [1.0, 2.0]
+
+    @pytest.mark.parametrize("body,needle", [
+        ("position_lambda,amplitude\n0,1\n0.5,abc\n", "line 3: amplitude is not a number"),
+        ("position_lambda,amplitude\nx,1\n", "line 2: position_lambda is not a number"),
+        ("position_lambda,amplitude\n0,1\n,1\n", "line 3: missing position_lambda"),
+        ("position_lambda,amplitude\n0,1\nnan,1\n", "must be finite"),
+        ("position_lambda,phase_deg\n0,0\n0.5,inf\n", "must be finite"),
+        ("position_lambda,amplitude\n0,0\n0.5,0\n", "every amplitude is zero"),
+        ("position_lambda;amplitude\n0;1\n0.5;1\n", "separated by commas"),
+        ("0,1\n0.5,1\n", "needs a 'position_lambda' header"),
+        ("position_lambda\n", "no element rows"),
+    ])
+    def test_bad_file_gives_specific_error(self, tmp_path, body, needle):
+        g = self._write(tmp_path, body)
+        with pytest.raises(ValueError, match=needle):
+            ArrayEvaluator.read_geometry_csv(g)
+
+    @pytest.mark.parametrize("body", [
+        "position_lambda,amplitude\n0,1\n0.5,abc\n",
+        "position_lambda,amplitude\n0,0\n0.5,0\n",
+        None,                                  # file does not exist
+    ])
+    def test_cli_reports_without_traceback(self, tmp_path, body, capsys):
+        from arraycalculator.array_calculator import main
+        g = str(tmp_path / "missing.csv") if body is None else self._write(tmp_path, body)
+        with pytest.raises(SystemExit) as e:
+            main(["evaluate", "-g", g])
+        assert e.value.code == 2
+        err = capsys.readouterr().err
+        assert "error:" in err and "Traceback" not in err
+
+    @pytest.mark.parametrize("kwargs,needle", [
+        (dict(positions=[]), "no elements"),
+        (dict(positions=[0, 0.5, 1], amplitudes=[0, 0, 0]), "amplitude is zero"),
+        (dict(positions=[0, float("nan"), 1]), "positions must be finite"),
+        (dict(positions=[0, 0.5], amplitudes=[1, float("inf")]), "amplitudes must be finite"),
+        (dict(positions=[0, 0.5], phases=[0.0]), "one value per element"),
+    ])
+    def test_evaluate_rejects_bad_arrays(self, kwargs, needle):
+        # These used to return NaN figures of merit (with numpy warnings).
+        with pytest.raises(ValueError, match=needle):
+            ArrayEvaluator().evaluate(**kwargs)
 
 
 if __name__ == "__main__":

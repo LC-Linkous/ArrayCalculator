@@ -21,7 +21,7 @@
 from math import log10, sqrt, radians, degrees
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 def _i0(x):

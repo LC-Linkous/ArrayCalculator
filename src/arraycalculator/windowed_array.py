@@ -24,7 +24,7 @@
 from math import log10, sqrt, radians, degrees, pi
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 # Taper formulas, keyed by name. Each maps N -> raw amplitude array.

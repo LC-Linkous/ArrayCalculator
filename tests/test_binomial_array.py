@@ -13,7 +13,7 @@ import math
 import numpy as np
 import pytest
 
-from binomial_array import BinomialArray
+from arraycalculator.binomial_array import BinomialArray
 from test_helpers import make_args, peak_sidelobe_db
 
 

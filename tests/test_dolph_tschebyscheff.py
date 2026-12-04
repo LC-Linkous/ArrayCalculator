@@ -12,8 +12,8 @@
 import numpy as np
 import pytest
 
-from binomial_array import BinomialArray
-from dolph_tschebyscheff import DolphTschebyscheff
+from arraycalculator.binomial_array import BinomialArray
+from arraycalculator.dolph_tschebyscheff import DolphTschebyscheff
 from test_helpers import make_args, peak_sidelobe_db
 
 

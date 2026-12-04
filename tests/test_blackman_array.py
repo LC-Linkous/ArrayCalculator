@@ -10,8 +10,8 @@
 import numpy as np
 import pytest
 
-from blackman_array import BlackmanArray
-from array_calculator import ArrayCalculator
+from arraycalculator.blackman_array import BlackmanArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 

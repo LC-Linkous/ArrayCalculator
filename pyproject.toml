@@ -1,19 +1,31 @@
 [project]
 name = "arraycalculator"
-version = "1.0.0"
+# Single source of truth: __version__ in src/arraycalculator/__init__.py.
+dynamic = ["version"]
 description = "AntennaCAT-compatible linear antenna array synthesis calculator"
 readme = "README.md"
 requires-python = ">=3.12"
+license-files = ["LICENSE"]
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v2 (GPLv2)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     # numpy 2.0 is the first release with np.trapezoid (used by the tests).
     "numpy>=2.0",
     "pint>=0.24",
 ]
 
+[project.urls]
+Repository = "https://github.com/LC-Linkous/ArrayCalculator"
+
 [project.scripts]
-# `arraycalculator <subcommand> ...` once the wheel is installed; same
-# arguments as `python src/array_calculator.py <subcommand> ...`.
-arraycalculator = "array_calculator:main"
+# `arraycalculator <subcommand> ...` once the package is installed; same
+# arguments as `python -m arraycalculator <subcommand> ...`.
+arraycalculator = "arraycalculator.array_calculator:main"
 
 [project.optional-dependencies]
 # matplotlib is only needed for the --plot / --save flags; the core
@@ -30,21 +42,19 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "src/arraycalculator/__init__.py"
+
 [tool.hatch.build.targets.wheel]
-# The array modules live flat inside src/ (e.g. src/binomial_array.py)
-# rather than in a nested package folder, and they import each other
-# flat (e.g. `from binomial_array import BinomialArray`). Pointing the
-# wheel build at src/ as its source root keeps those modules importable
-# as top-level names without changing any import statements.
-sources = ["src"]
-include = ["src/*.py"]
+# Everything ships inside the one `arraycalculator` package, so installing
+# the wheel adds a single top-level name to site-packages.
+packages = ["src/arraycalculator"]
 
 [tool.pytest.ini_options]
-# Put src/ on the import path so `pytest` works from the project root
-# without relying on tests/conftest.py. The conftest still works too;
-# this just makes the configuration explicit and project-wide.
+# Put src/ on the import path so `pytest` finds the arraycalculator package
+# from a plain checkout, without installing it first.
 pythonpath = ["src"]
 testpaths = ["tests"]

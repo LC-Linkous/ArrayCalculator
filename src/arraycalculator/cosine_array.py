@@ -1,39 +1,34 @@
 #! /usr/bin/python3
 
 ##--------------------------------------------------------------------\
-#   ArrayCalculator  triangular_array.py
+#   ArrayCalculator  cosine_array.py
 #
-#   Triangular linear array: amplitudes ramp linearly from the edges up
-#   to the center. The distribution is the convolution of two uniform
-#   arrays, which puts its first sidelobe at about -26 dB -- exactly the
-#   square (in the pattern domain) of the uniform array's. A simple,
-#   robust low-sidelobe taper. Reference: Balanis, Antenna Theory.
+#   Cosine (half-cosine) linear array: amplitudes follow a single cosine
+#   lobe across the aperture, zero-ish at the edges and peak at center.
+#   First sidelobe lands at about -23 dB -- a modest, smooth taper that
+#   trades a little beamwidth for a ~10 dB sidelobe improvement over a
+#   uniform array. Reference: Balanis, Antenna Theory.
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees
+from math import log10, sqrt, radians, degrees, pi
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
-class TriangularArray(ArrayCommon):
+class CosineArray(ArrayCommon):
     def __init__(self, args):
         super().__init__(args)
         self.args = args
 
     # --- synthesis -----------------------------------------------------
     def amplitudes(self, N):
-        # Linear taper, peak at center, tapering toward the edges. Using
-        # (m+1) in the denominator keeps the edge elements nonzero (a true
-        # zero-amplitude edge element is just an (N-2)-element array).
-        m = (N - 1) / 2.0
-        n = np.arange(N) - m
-        return 1.0 - np.abs(n) / (m + 1.0)
+        # Single cosine lobe sampled at the element positions: a(n) =
+        # cos(pi * p), p in (-1/2, 1/2) across the aperture.
+        n = np.arange(N) - (N - 1) / 2.0
+        return np.abs(np.cos(pi * n / N))
 
     def hpbw(self, N):
-        # Computed directly from the array factor (-3 dB crossings), the
-        # same approach used by the uniform and Taylor arrays for accuracy
-        # across N.
         amps = self.amplitudes(N)
         return self.hpbw_rad(amps)
 
@@ -43,7 +38,7 @@ class TriangularArray(ArrayCommon):
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
     # --- driver --------------------------------------------------------
-    def triangular_array_calculator(self):
+    def cosine_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
 
@@ -65,7 +60,7 @@ class TriangularArray(ArrayCommon):
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Triangular Array (N=%d)" % N,
+            self.plot_pattern(amps_norm, title="Cosine Array (N=%d)" % N,
                               style=getattr(self.args, "plot_style", "both"))
 
         if self.args.variable_return:

@@ -10,8 +10,8 @@
 import numpy as np
 import pytest
 
-from bartlett_array import BartlettArray
-from array_calculator import ArrayCalculator
+from arraycalculator.bartlett_array import BartlettArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 

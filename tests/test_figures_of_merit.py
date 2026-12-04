@@ -12,11 +12,11 @@
 import numpy as np
 import pytest
 
-from array_common import ArrayCommon
-from array_evaluator import ArrayEvaluator
-from array_calculator import ArrayCalculator
-from hamming_array import HammingArray
-from uniform_array import UniformArray
+from arraycalculator.array_common import ArrayCommon
+from arraycalculator.array_evaluator import ArrayEvaluator
+from arraycalculator.array_calculator import ArrayCalculator
+from arraycalculator.hamming_array import HammingArray
+from arraycalculator.uniform_array import UniformArray
 from test_helpers import make_args
 
 
@@ -180,3 +180,85 @@ def test_array_factor_chunking_matches_direct_sum():
     ref = np.abs((w[None, :] * np.exp(1j * 2 * np.pi * pos[None, :]
                                       * np.cos(t)[:, None])).sum(1))
     np.testing.assert_allclose(got, ref, rtol=1e-9, atol=1e-9)
+
+
+# ----------------------------------------------------------------------
+# Every figure of merit is read from one dense sweep of the pattern
+# ----------------------------------------------------------------------
+def _count_sweeps(obj, monkeypatch):
+    calls = []
+    real = obj.array_factor
+
+    def spy(amps, theta_deg, *a, **k):
+        calls.append(np.size(theta_deg))
+        return real(amps, theta_deg, *a, **k)
+    monkeypatch.setattr(obj, "array_factor", spy)
+    return calls
+
+
+def test_evaluate_sweeps_once(monkeypatch):
+    e = ArrayEvaluator()
+    calls = _count_sweeps(e, monkeypatch)
+    e.evaluate(np.arange(12) * 0.5)
+    assert calls == [40001]          # was four sweeps, 200,004 samples
+
+
+def test_driver_figures_share_one_sweep(monkeypatch):
+    u = UniformArray(make_args(elements=16, spacing=0.6, scan=70.0))
+    calls = _count_sweeps(u, monkeypatch)
+    amps = u.amplitudes(16)
+    u.hpbw_deg(amps)
+    u.directivity_integral(amps, d_over_lambda=0.6)
+    u.warn_grating_lobes(amps)
+    assert calls == [40001]
+
+
+@pytest.mark.parametrize("scan", [90.0, 60.0, 33.3, 5.0, 0.0, 180.0, 171.0])
+@pytest.mark.parametrize("d", [0.25, 0.5, 0.8])
+def test_hpbw_equals_an_explicit_resweep(d, scan):
+    # Reflecting the 0..180 deg sweep must give exactly what evaluating
+    # the array factor 180 deg either side of the peak gives.
+    u = UniformArray(make_args(elements=10, spacing=d, scan=scan))
+    amps = u.amplitudes(10)
+    n = 40001
+    th0 = np.linspace(0.0, 180.0, n)
+    peak_theta = th0[int(np.argmax(u.array_factor(amps, th0)))]
+    theta = np.linspace(peak_theta - 180.0, peak_theta + 180.0, 2 * n - 1)
+    af = u.array_factor(amps, theta)
+    af = af / af.max()
+    half, pk = 1 / np.sqrt(2), n - 1
+    lo = pk
+    while lo > 0 and af[lo] > half:
+        lo -= 1
+    hi = pk
+    while hi < len(af) - 1 and af[hi] > half:
+        hi += 1
+
+    def cross(i_out, i_in):
+        t = (half - af[i_out]) / (af[i_in] - af[i_out])
+        return theta[i_out] + t * (theta[i_in] - theta[i_out])
+    expected = cross(hi, hi - 1) - cross(lo, lo + 1)
+    assert u.hpbw_deg(amps) == pytest.approx(expected, rel=1e-9, abs=1e-9)
+
+
+def test_changed_geometry_is_not_served_from_the_cache():
+    a = make_args(elements=10, spacing=0.5, scan=90.0)
+    u = UniformArray(a)
+    amps = u.amplitudes(10)
+    broadside = u.hpbw_deg(amps)
+    a.scan = 30.0                                  # same object, new steering
+    assert u.hpbw_deg(amps) > broadside * 1.5
+    a.scan = 90.0
+    amps[0] = amps[-1] = 0.0                       # mutated in place
+    assert u.hpbw_deg(amps) > broadside * 1.2
+
+
+def test_n_points_reaches_every_figure(monkeypatch):
+    e = ArrayEvaluator()
+    calls = _count_sweeps(e, monkeypatch)
+    pos = np.array([0.0, 0.43, 1.1, 1.52, 2.2, 2.71])
+    coarse = e.evaluate(pos, n_points=2001)
+    assert calls == [2001] and len(coarse["theta_deg"]) == 2001
+    fine = e.evaluate(pos)
+    assert coarse["hpbw_deg"] == pytest.approx(fine["hpbw_deg"], rel=5e-3)
+    assert coarse["hpbw_deg"] != fine["hpbw_deg"]

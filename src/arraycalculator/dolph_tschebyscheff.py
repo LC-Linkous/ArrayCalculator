@@ -21,7 +21,7 @@
 from math import log10, sqrt, radians, degrees
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 class DolphTschebyscheff(ArrayCommon):
@@ -44,27 +44,38 @@ class DolphTschebyscheff(ArrayCommon):
         return np.cosh(np.arccosh(R) / (N - 1))
 
     def amplitudes(self, N, sll_db):
-        # The array factor, as a polynomial in cos(u), must equal the
-        # (N-1)th Tschebyscheff polynomial T_{N-1}(z0 cos u). We recover the
-        # element excitations by fitting the symmetric cosine series of the
-        # element pattern to that target polynomial. This is the same
-        # coefficient-matching the handout does by hand, solved numerically
-        # so it holds for any N (even or odd) and any SLL.
+        # The array factor must equal the (N-1)th Tschebyscheff polynomial
+        # T_{N-1}(z0 cos(psi/2)). An N-element array factor is fixed by its
+        # values at N points psi_k = 2 pi k / N, so sample the polynomial
+        # there and take a DFT: exact to rounding, O(N log N), and valid for
+        # any N and SLL. (This replaced a least-squares fit over 8000 pattern
+        # samples, which gave the same coefficients to 1e-13 but needed an
+        # 8000 x N matrix: 4 minutes at N=10,000 and under-determined beyond
+        # N=16,000.)
         R = self.voltage_ratio(sll_db)
         P = N - 1
         z0 = self.z0(N, R)
 
-        u = np.linspace(0.0, np.pi, 8000)
-        w = z0 * np.cos(u)
+        k = np.arange(N)
+        w = z0 * np.cos(np.pi * k / N)
         Tp = np.where(
             np.abs(w) <= 1.0,
             np.cos(P * np.arccos(np.clip(w, -1.0, 1.0))),
             np.cosh(P * np.arccosh(np.clip(np.abs(w), 1.0, None))) * np.sign(w) ** P,
         )
-        n_idx = np.arange(N) - (N - 1) / 2.0
-        basis = np.cos(np.outer(2.0 * u, n_idx))
-        coeffs, *_ = np.linalg.lstsq(basis, Tp, rcond=None)
-        return np.abs(coeffs), R, z0
+        if N % 2:
+            half = np.real(np.fft.fft(Tp))[:(N + 1) // 2]
+            coeffs = np.concatenate((half[:0:-1], half))
+        else:
+            # even N: the array is centred between two elements, a half-
+            # sample shift in psi
+            half = np.real(np.fft.fft(Tp * np.exp(1j * np.pi * k / N)))[:N // 2 + 1]
+            coeffs = np.concatenate((half[:0:-1], half[1:]))
+        coeffs = np.abs(coeffs)
+        # Scale so the main-beam peak sum(a_n) equals R (sidelobes at 1),
+        # the convention of the hand-worked coefficient matching.
+        coeffs = coeffs * (R / coeffs.sum())
+        return coeffs, R, z0
 
     def directivity(self, N, R):
         # Directivity for a Dolph-Tschebyscheff array (Balanis), with the
@@ -92,12 +103,12 @@ class DolphTschebyscheff(ArrayCommon):
 
         amps_norm = self.normalize(amps)
 
-        if self.closed_form_valid():
-            D0 = self.directivity(N, R)          # Balanis closed form
-        else:
-            # The beam-broadening factor in the closed form assumes
-            # d = lambda/2 broadside; otherwise integrate the pattern.
-            D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
+        # Reported directivity always comes from the pattern integral, so it
+        # is exact for any spacing or scan angle and does not jump when -d
+        # moves off 0.5. The Balanis closed form (directivity() above) is an
+        # approximation for d = lambda/2 broadside; --verbose prints it too.
+        hpbw_rad = self.hpbw_rad(amps)
+        D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
         D0_db = 10.0 * log10(D0)
 
         if not self.args.variable_return:
@@ -109,8 +120,12 @@ class DolphTschebyscheff(ArrayCommon):
                 self.list_print("Amplitudes (raw)", amps)
             self.list_print("Amplitudes (%s-normalized)" % self.args.norm, amps_norm)
             self.report_spacing(d_over_lambda)
+            self.print_hpbw(hpbw_rad)
             self.value_print("Directivity", D0)
             self.value_print("Directivity", D0_db, "dB")
+            if self.args.verbose and self.closed_form_valid():
+                self.value_print("Directivity (closed-form approx.)",
+                                 10.0 * log10(self.directivity(N, R)), "dB")
             self.warn_grating_lobes(amps)
 
         if getattr(self.args, "csv", None):
@@ -121,4 +136,7 @@ class DolphTschebyscheff(ArrayCommon):
                               sll_db=sll_db)
 
         if self.args.variable_return:
-            return amps_norm, R, z0, D0_db
+            # Same first three values as every other synthesis method
+            # (amplitudes, HPBW in degrees, directivity in dB), then the
+            # Dolph-specific design values.
+            return amps_norm, self.hpbw_out(hpbw_rad), D0_db, R, z0

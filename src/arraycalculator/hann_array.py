@@ -1,32 +1,32 @@
 #! /usr/bin/python3
 
 ##--------------------------------------------------------------------\
-#   ArrayCalculator  cosine_squared_array.py
+#   ArrayCalculator  hann_array.py
 #
-#   Cosine-squared (raised-cosine) linear array: the square of the cosine
-#   taper. Smoother edges than plain cosine push the first sidelobe down
-#   to about -31 dB at the cost of a wider main beam. Mathematically this
-#   is the same distribution as the Hann window (cos^2 == 0.5 + 0.5 cos),
-#   provided here under its antenna-theory name. Reference: Balanis,
-#   Antenna Theory.
+#   Hann (raised-cosine) linear array: a(n) = 0.5 + 0.5 cos(2 pi p). The
+#   first sidelobe sits near -31 dB with fast-decaying tails. Note this
+#   is mathematically identical to the cosine-squared distribution
+#   (0.5 + 0.5 cos(2x) == cos^2(x)); it is provided under both names
+#   because both appear in the literature -- the amplitudes and pattern
+#   are the same. Reference: Balanis, Antenna Theory; Harris (1978).
 ##--------------------------------------------------------------------\
 
 from math import log10, sqrt, radians, degrees, pi
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
-class CosineSquaredArray(ArrayCommon):
+class HannArray(ArrayCommon):
     def __init__(self, args):
         super().__init__(args)
         self.args = args
 
     # --- synthesis -----------------------------------------------------
     def amplitudes(self, N):
-        # Square of the single cosine lobe.
-        n = np.arange(N) - (N - 1) / 2.0
-        return np.cos(pi * n / N) ** 2
+        # Raised cosine on a half pedestal.
+        x = self.window_x(N)   # n/N (default) or n/(N-1); see --window-def
+        return 0.5 + 0.5 * np.cos(2.0 * pi * x)
 
     def hpbw(self, N):
         amps = self.amplitudes(N)
@@ -38,7 +38,7 @@ class CosineSquaredArray(ArrayCommon):
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
     # --- driver --------------------------------------------------------
-    def cosine_squared_array_calculator(self):
+    def hann_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
 
@@ -60,7 +60,7 @@ class CosineSquaredArray(ArrayCommon):
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Cosine-Squared Array (N=%d)" % N,
+            self.plot_pattern(amps_norm, title="Hann Array (N=%d)" % N,
                               style=getattr(self.args, "plot_style", "both"))
 
         if self.args.variable_return:

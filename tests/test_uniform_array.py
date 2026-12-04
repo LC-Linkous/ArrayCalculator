@@ -11,8 +11,8 @@
 import numpy as np
 import pytest
 
-from uniform_array import UniformArray
-from array_calculator import ArrayCalculator
+from arraycalculator.uniform_array import UniformArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 

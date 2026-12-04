@@ -4,20 +4,15 @@
 #   ArrayCalculator  tests/conftest.py
 #
 #   pytest auto-imports this file before collecting any tests, so it runs
-#   early enough to fix the import path. The array modules live in src/,
-#   but the test files import them flat (e.g. `from binomial_array import
-#   BinomialArray`). Adding src/ to sys.path here lets those imports
-#   resolve no matter what directory pytest is launched from.
-#
-#   This file belongs in the tests/ directory, as a sibling of the
-#   test_*.py files. It expects the project layout:
+#   early enough to fix the import path. The code lives in the
+#   `arraycalculator` package under src/; adding src/ to sys.path here
+#   lets `from arraycalculator.binomial_array import BinomialArray`
+#   resolve from a plain checkout, no matter what directory pytest is
+#   launched from and whether or not the package has been installed.
 #
 #       ArrayCalculator/
-#       ├── src/      <- array modules
-#       └── tests/    <- this file + the test_*.py files
-#
-#   If your array modules live somewhere else relative to tests/, change
-#   the SRC path below to match.
+#       ├── src/arraycalculator/   <- the package
+#       └── tests/                 <- this file + the test_*.py files
 ##--------------------------------------------------------------------\
 
 import sys

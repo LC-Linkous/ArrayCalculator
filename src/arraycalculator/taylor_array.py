@@ -17,7 +17,7 @@
 from math import log10, sqrt, pi, radians, degrees
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 class TaylorArray(ArrayCommon):
@@ -67,6 +67,43 @@ class TaylorArray(ArrayCommon):
             amps += 2.0 * Fm[m - 1] * np.cos(2.0 * pi * m * p)
         return np.abs(amps), R, sigma
 
+    @staticmethod
+    def nbar_minimum(sll_db):
+        # Smallest nbar that keeps the Taylor distribution monotonic for a
+        # given design level: nbar >= 2 A^2 + 1/2 (Hansen; Balanis).
+        A = np.arccosh(10.0 ** (sll_db / 20.0)) / pi
+        return int(np.ceil(2.0 * A ** 2 + 0.5))
+
+    def achieved_sidelobe_db(self, amps):
+        # Peak sidelobe the sampled distribution actually delivers, read
+        # from its own array factor at d = lambda/2 broadside (the lobe
+        # structure in psi does not depend on spacing or scan).
+        N = len(amps)
+        theta, af = self.fom_sweep(amps, positions=np.arange(N) * 0.5,
+                                   phases=np.zeros(N))
+        return self.peak_sidelobe(theta, self.to_db(af))
+
+    def check_design_level(self, N, sll_db, nbar, amps, tol_db=1.0):
+        # Taylor samples a continuous line source, so the design level is
+        # only met when nbar suits both the level and the element count.
+        # Say so when it is missed, rather than report the design value.
+        achieved = self.achieved_sidelobe_db(amps)
+        short = achieved + sll_db          # > 0: sidelobes above the design
+        if short <= tol_db:
+            return achieved
+        nmin = self.nbar_minimum(sll_db)
+        if nbar < nmin:
+            why = ("nbar=%d is below the minimum of %d for a %g dB design "
+                   "(nbar >= 2A^2 + 1/2); raise -nbar" % (nbar, nmin, sll_db))
+        else:
+            why = ("nbar=%d is too large for N=%d elements to sample the "
+                   "Taylor line source accurately; lower -nbar, raise -N, or "
+                   "use villeneuve_array (designed for discrete arrays)"
+                   % (nbar, N))
+        self.warn("peak sidelobe is %.2f dB, %.2f dB short of the -%g dB "
+                  "design level: %s." % (achieved, short, sll_db, why))
+        return achieved
+
     def directivity(self, N, d_over_lambda, amps):
         # Exact pattern-integral directivity: correct for any spacing
         # (including grating lobes) and any --scan angle.
@@ -104,6 +141,7 @@ class TaylorArray(ArrayCommon):
             self.value_print("Directivity", D0)
             self.value_print("Directivity", D0_db, "dB")
             self.warn_grating_lobes(amps)
+        self.check_design_level(N, sll_db, nbar, amps)
 
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)

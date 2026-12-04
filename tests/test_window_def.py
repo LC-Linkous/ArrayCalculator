@@ -11,11 +11,11 @@
 import numpy as np
 import pytest
 
-from hann_array import HannArray
-from hamming_array import HammingArray
-from blackman_array import BlackmanArray
-from cosine_squared_array import CosineSquaredArray
-from array_calculator import ArrayCalculator
+from arraycalculator.hann_array import HannArray
+from arraycalculator.hamming_array import HammingArray
+from arraycalculator.blackman_array import BlackmanArray
+from arraycalculator.cosine_squared_array import CosineSquaredArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 N = 16

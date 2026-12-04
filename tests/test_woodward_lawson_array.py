@@ -16,8 +16,8 @@ import csv
 import numpy as np
 import pytest
 
-from woodward_lawson_array import WoodwardLawsonArray
-from array_calculator import ArrayCalculator
+from arraycalculator.woodward_lawson_array import WoodwardLawsonArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args
 
 

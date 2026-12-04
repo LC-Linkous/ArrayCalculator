@@ -16,12 +16,12 @@
 import numpy as np
 import pytest
 
-from uniform_array import UniformArray
-from binomial_array import BinomialArray
-from triangular_array import TriangularArray
-from blackman_array import BlackmanArray
-from dolph_tschebyscheff import DolphTschebyscheff
-from array_calculator import ArrayCalculator
+from arraycalculator.uniform_array import UniformArray
+from arraycalculator.binomial_array import BinomialArray
+from arraycalculator.triangular_array import TriangularArray
+from arraycalculator.blackman_array import BlackmanArray
+from arraycalculator.dolph_tschebyscheff import DolphTschebyscheff
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 
@@ -122,7 +122,7 @@ class TestNormCLI:
                                  "-sll", "26", "--variable_return"])
         assert shell.getArgs().norm == "edge"
         shell.main(shell.getArgs())
-        amps, _, _, _ = shell.getCalcedParams()
+        amps, _, _, _, _ = shell.getCalcedParams()
         assert amps.min() == pytest.approx(1.0)
 
 

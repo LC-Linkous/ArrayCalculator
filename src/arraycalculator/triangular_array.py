@@ -1,34 +1,39 @@
 #! /usr/bin/python3
 
 ##--------------------------------------------------------------------\
-#   ArrayCalculator  hann_array.py
+#   ArrayCalculator  triangular_array.py
 #
-#   Hann (raised-cosine) linear array: a(n) = 0.5 + 0.5 cos(2 pi p). The
-#   first sidelobe sits near -31 dB with fast-decaying tails. Note this
-#   is mathematically identical to the cosine-squared distribution
-#   (0.5 + 0.5 cos(2x) == cos^2(x)); it is provided under both names
-#   because both appear in the literature -- the amplitudes and pattern
-#   are the same. Reference: Balanis, Antenna Theory; Harris (1978).
+#   Triangular linear array: amplitudes ramp linearly from the edges up
+#   to the center. The distribution is the convolution of two uniform
+#   arrays, which puts its first sidelobe at about -26 dB -- exactly the
+#   square (in the pattern domain) of the uniform array's. A simple,
+#   robust low-sidelobe taper. Reference: Balanis, Antenna Theory.
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees, pi
+from math import log10, sqrt, radians, degrees
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
-class HannArray(ArrayCommon):
+class TriangularArray(ArrayCommon):
     def __init__(self, args):
         super().__init__(args)
         self.args = args
 
     # --- synthesis -----------------------------------------------------
     def amplitudes(self, N):
-        # Raised cosine on a half pedestal.
-        x = self.window_x(N)   # n/N (default) or n/(N-1); see --window-def
-        return 0.5 + 0.5 * np.cos(2.0 * pi * x)
+        # Linear taper, peak at center, tapering toward the edges. Using
+        # (m+1) in the denominator keeps the edge elements nonzero (a true
+        # zero-amplitude edge element is just an (N-2)-element array).
+        m = (N - 1) / 2.0
+        n = np.arange(N) - m
+        return 1.0 - np.abs(n) / (m + 1.0)
 
     def hpbw(self, N):
+        # Computed directly from the array factor (-3 dB crossings), the
+        # same approach used by the uniform and Taylor arrays for accuracy
+        # across N.
         amps = self.amplitudes(N)
         return self.hpbw_rad(amps)
 
@@ -38,7 +43,7 @@ class HannArray(ArrayCommon):
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
     # --- driver --------------------------------------------------------
-    def hann_array_calculator(self):
+    def triangular_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
 
@@ -60,7 +65,7 @@ class HannArray(ArrayCommon):
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Hann Array (N=%d)" % N,
+            self.plot_pattern(amps_norm, title="Triangular Array (N=%d)" % N,
                               style=getattr(self.args, "plot_style", "both"))
 
         if self.args.variable_return:

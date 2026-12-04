@@ -24,7 +24,7 @@
 from math import log10, sqrt, pi, radians, degrees
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 class VilleneuveArray(ArrayCommon):
@@ -75,8 +75,25 @@ class VilleneuveArray(ArrayCommon):
             psi_zeros[k] = sigma * psi_dolph[k]
             psi_zeros[N - 2 - k] = 2.0 * np.pi - sigma * psi_dolph[k]
 
-        zeros = np.exp(1j * psi_zeros)
-        coeffs = np.poly(zeros)            # length N
+        # Recover the excitations from the zeros. Multiplying out the N-1
+        # factors (z - z_m) one by one (np.poly) loses all precision once N
+        # passes about 70, so instead evaluate the polynomial at N points
+        # on the unit circle and invert with a DFT, which is exact for a
+        # degree-(N-1) polynomial and stable for any N.
+        #
+        # Sample points psi_k = 2 pi (k + 1/2) / N sit midway between the
+        # uniform zeros, so no factor vanishes. There the all-uniform
+        # polynomial is (z^N - 1) / (z - 1) = -2 / (z - 1); swapping each
+        # moved zero in for its uniform original is a ratio of two factors.
+        z = np.exp(1j * 2.0 * np.pi * (np.arange(N) + 0.5) / N)
+        values = -2.0 / (z - 1.0)
+        moved = np.flatnonzero(psi_zeros != psi_uniform)
+        for k in moved:
+            values = values * (z - np.exp(1j * psi_zeros[k])) \
+                            / (z - np.exp(1j * psi_uniform[k]))
+        # values_k = sum_n c_n z_k^n  =>  c_n = exp(-j pi n / N) * DFT / N
+        n_el = np.arange(N)
+        coeffs = np.exp(-1j * np.pi * n_el / N) * np.fft.fft(values) / N
         amps = np.abs(np.real(coeffs))
         amps = 0.5 * (amps + amps[::-1])   # enforce symmetry numerically
         return amps, R, sigma

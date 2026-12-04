@@ -10,24 +10,29 @@
 
 
 import argparse
+import importlib.util
+import math
+import os
+import sys
 
-__version__ = "1.0.0"   # keep in step with pyproject.toml
+from . import __version__
 
-from binomial_array import BinomialArray
-from dolph_tschebyscheff import DolphTschebyscheff
-from uniform_array import UniformArray
-from taylor_array import TaylorArray
-from triangular_array import TriangularArray
-from cosine_array import CosineArray
-from cosine_squared_array import CosineSquaredArray
-from hann_array import HannArray
-from hamming_array import HammingArray
-from blackman_array import BlackmanArray
-from bartlett_array import BartlettArray
-from kaiser_array import KaiserArray
-from villeneuve_array import VilleneuveArray
-from woodward_lawson_array import WoodwardLawsonArray
-from array_evaluator import ArrayEvaluator
+from .binomial_array import BinomialArray
+from .dolph_tschebyscheff import DolphTschebyscheff
+from .uniform_array import UniformArray
+from .taylor_array import TaylorArray
+from .triangular_array import TriangularArray
+from .cosine_array import CosineArray
+from .cosine_squared_array import CosineSquaredArray
+from .hann_array import HannArray
+from .hamming_array import HammingArray
+from .blackman_array import BlackmanArray
+from .bartlett_array import BartlettArray
+from .kaiser_array import KaiserArray
+from .villeneuve_array import VilleneuveArray
+from .woodward_lawson_array import WoodwardLawsonArray
+from .array_evaluator import ArrayEvaluator
+from .array_common import MAX_ELEMENTS
 
 
 # Arrays whose only inputs are the common ones (N, spacing, freq, plotting,
@@ -65,12 +70,14 @@ def _add_common_args(p, synthesis=True):
     p.add_argument('--plot', action='store_true', required=False, default=False,
                    help='Plot radiation pattern (requires matplotlib)')
     p.add_argument('--plot-style', dest='plot_style', type=str,
-                   choices=['polar', 'rect', 'both'], required=False, default='both',
-                   help='Plot layout: polar dial, rectangular dB, or both (default both)')
+                   choices=['polar', 'rect', 'both'], required=False, default=None,
+                   help='Plot layout: polar dial, rectangular dB, or both '
+                        '(default both; needs --plot or --save)')
     p.add_argument('--show-elements', dest='elements_plot', action='store_true',
                    required=False, default=False,
                    help='Add an element-layout panel (amplitude as stem height, '
-                        'phase as marker color) beneath the pattern plot')
+                        'phase as marker color) beneath the pattern plot '
+                        '(needs --plot or --save)')
     p.add_argument('--save', type=str, required=False, default=None,
                    help='Save the plot to this path instead of opening a window '
                         '(implies --plot; works without a display)')
@@ -81,7 +88,7 @@ def _add_common_args(p, synthesis=True):
 def _add_geometry_args(p):
     # Flags that describe a synthesized, equally spaced array.
     p.add_argument('-N', '--elements', type=int, required=True,
-                   help='Number of array elements (>= 2)')
+                   help='Number of array elements (2 to %d)' % MAX_ELEMENTS)
     p.add_argument('-f', '--frequency', type=float, required=False,
                    help='Frequency in Hz (optional; gives physical spacing)')
     p.add_argument('-d', '--spacing', type=float, required=False, default=0.5,
@@ -107,10 +114,40 @@ def _validate(parser, args):
         if not ok:
             parser.error(msg)
 
+    # Checks every subcommand shares: output and plotting flags.
+    for flag, attr in (('--csv', 'csv'), ('--save', 'save')):
+        path = getattr(args, attr, None)
+        if path is not None:
+            need(path != '', "%s needs a file name" % flag)
+            folder = os.path.dirname(os.path.abspath(path))
+            need(os.path.isdir(folder),
+                 "%s: directory does not exist: %s" % (flag, folder))
+            need(not os.path.isdir(path), "%s: %s is a directory" % (flag, path))
+    plotting = args.plot or args.save is not None
+    # Plot-only flags used to be accepted and ignored without --plot.
+    need(plotting or not args.elements_plot,
+         "--show-elements has no effect without --plot or --save")
+    need(plotting or args.plot_style is None,
+         "--plot-style has no effect without --plot or --save")
+    if plotting:
+        # Fail before doing the work, not after it with no figure written.
+        need(importlib.util.find_spec("matplotlib") is not None,
+             "--plot/--save need matplotlib, which is not installed "
+             "(pip install matplotlib), or use --csv for the pattern data")
+
     if name == 'evaluate':
         return
+    # argparse's float() accepts "nan" and "inf"; none of these may be either.
+    for flag, attr in (('-d/--spacing', 'spacing'), ('--scan', 'scan'),
+                       ('-f/--frequency', 'frequency'), ('-sll', 'sidelobe_level'),
+                       ('-beta', 'beta'), ('--sector', 'sector'), ('--floor', 'floor')):
+        value = getattr(args, attr, None)
+        if value is not None:
+            need(math.isfinite(value), "%s must be a finite number (got %g)" % (flag, value))
     N = args.elements
     need(N >= 2, "-N/--elements must be at least 2 (got %d)" % N)
+    need(N <= MAX_ELEMENTS,
+         "-N/--elements must be at most %d (got %d)" % (MAX_ELEMENTS, N))
     need(args.spacing > 0, "-d/--spacing must be > 0 (got %g)" % args.spacing)
     need(0.0 <= args.scan <= 180.0, "--scan must be within 0..180 deg (got %g)" % args.scan)
     if args.frequency is not None:
@@ -138,7 +175,9 @@ def _validate(parser, args):
 
 class ArrayCalculator:
     def __init__(self, a=None):
-        main_parser = argparse.ArgumentParser(description='Array Calculator', add_help=False)
+        main_parser = argparse.ArgumentParser(prog='arraycalculator',
+                                              description='Array Calculator',
+                                              add_help=False)
         main_parser.add_argument('--help', action='help', default=argparse.SUPPRESS,
                                  help='Show this help message and exit')
         main_parser.add_argument('--version', action='version', version='%(prog)s ' + __version__)
@@ -215,6 +254,9 @@ class ArrayCalculator:
         if self.args.subparser_name is None:
             main_parser.error("choose an array subcommand (see --help)")
         _validate(subparsers.choices[self.args.subparser_name], self.args)
+        # None meant "not given" for validation; the documented default is both.
+        if self.args.plot_style is None:
+            self.args.plot_style = 'both'
         # --save implies --plot so the user doesn't have to pass both.
         if getattr(self.args, 'save', None):
             self.args.plot = True
@@ -260,34 +302,18 @@ class ArrayCalculator:
 
 
 def main(argv=None):
-    # Console-script entry point (`arraycalculator ...`) and `python
-    # array_calculator.py ...`. Returns the --variable_return result, if any.
+    # Entry point of the `arraycalculator` command and of `python -m
+    # arraycalculator`. Returns the --variable_return result, if any.
+    #
+    # Problems found while running (a taper with no excited elements, an
+    # unreadable geometry file, an unwritable output path, ...) are reported
+    # the same way argparse reports bad arguments: one line on stderr and
+    # exit status 2, rather than a traceback. Code that drives the
+    # ArrayCalculator class directly still gets the original exception.
     shell = ArrayCalculator(argv)
-    shell.main(shell.getArgs())
+    try:
+        shell.main(shell.getArgs())
+    except (ValueError, OSError, ImportError) as e:
+        print("arraycalculator: error: %s" % e, file=sys.stderr)
+        raise SystemExit(2)
     return shell.getCalcedParams()
-
-
-if __name__ == "__main__":
-    main()
-
-    # CLI examples:
-    # Binomial array, print variables:
-    # python array_calculator.py binomial_array -N 6 -f 3e9
-    #
-    # Dolph-Tschebyscheff array with -26 dB sidelobes:
-    # python array_calculator.py dolph_tschebyscheff -N 10 -sll 26 --norm edge
-    #
-    # Triangular taper, save a polar plot to a file (no display needed):
-    # python array_calculator.py triangular_array -N 16 --save tri.png --plot-style polar
-    #
-    # Hamming taper, rectangular plot in a window:
-    # python array_calculator.py hamming_array -N 20 --plot --plot-style rect
-    #
-    # Export the radiation pattern to CSV:
-    # python array_calculator.py dolph_tschebyscheff -N 8 -sll 25 --csv pattern.csv
-    #
-    # Taylor n-bar array with -30 dB near-in sidelobes, nbar = 6:
-    # python array_calculator.py taylor_array -N 20 -sll 30 -nbar 6 --verbose
-    #
-    # Return Variables instead of printing:
-    # python array_calculator.py binomial_array -N 6 --variable_return

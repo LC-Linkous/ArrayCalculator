@@ -1,38 +1,31 @@
 #! /usr/bin/python3
 
 ##--------------------------------------------------------------------\
-#   ArrayCalculator  bartlett_array.py
+#   ArrayCalculator  hamming_array.py
 #
-#   Bartlett linear array: the triangular (linear) taper in its
-#   zero-endpoint form,
-#
-#       a(n) = 1 - |2 n / (N-1)|,   n = -(N-1)/2 .. (N-1)/2
-#
-#   so the two edge elements go to exactly zero. This is the textbook
-#   "Bartlett window" and differs from triangular_array.py, which uses an
-#   (m+1) denominator to keep the edge elements nonzero (a true zero-edge
-#   element is electrically an (N-2)-element array). The two are the same
-#   distribution apart from that endpoint convention; both place the first
-#   sidelobe near -26 dB. Provided separately so the endpoint distinction
-#   is explicit. Reference: Balanis, Antenna Theory; Harris (1978).
+#   Hamming linear array: a(n) = 0.54 + 0.46 cos(2 pi p). The pedestal is
+#   tuned to cancel the nearest sidelobe, pushing the peak sidelobe down
+#   to roughly -40 to -42 dB (it improves with N). Unlike Hann, the far
+#   sidelobes do not decay as fast because the edge amplitudes are not
+#   driven to zero. Reference: Balanis, Antenna Theory; Harris (1978).
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees
+from math import log10, sqrt, radians, degrees, pi
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
-class BartlettArray(ArrayCommon):
+class HammingArray(ArrayCommon):
     def __init__(self, args):
         super().__init__(args)
         self.args = args
 
     # --- synthesis -----------------------------------------------------
     def amplitudes(self, N):
-        n = np.arange(N) - (N - 1) / 2.0
-        ratio = 2.0 * n / (N - 1) if N > 1 else np.zeros(N)
-        return np.clip(1.0 - np.abs(ratio), 0.0, None)
+        # Raised cosine with the classic 0.54/0.46 Hamming pedestal.
+        x = self.window_x(N)   # n/N (default) or n/(N-1); see --window-def
+        return 0.54 + 0.46 * np.cos(2.0 * pi * x)
 
     def hpbw(self, N):
         amps = self.amplitudes(N)
@@ -44,7 +37,7 @@ class BartlettArray(ArrayCommon):
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
     # --- driver --------------------------------------------------------
-    def bartlett_array_calculator(self):
+    def hamming_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
 
@@ -66,7 +59,7 @@ class BartlettArray(ArrayCommon):
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Bartlett Array (N=%d)" % N,
+            self.plot_pattern(amps_norm, title="Hamming Array (N=%d)" % N,
                               style=getattr(self.args, "plot_style", "both"))
 
         if self.args.variable_return:

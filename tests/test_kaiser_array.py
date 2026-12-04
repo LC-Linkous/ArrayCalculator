@@ -10,8 +10,8 @@
 import numpy as np
 import pytest
 
-from kaiser_array import KaiserArray, _i0
-from array_calculator import ArrayCalculator
+from arraycalculator.kaiser_array import KaiserArray, _i0
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 

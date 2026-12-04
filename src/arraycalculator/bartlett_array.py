@@ -1,34 +1,38 @@
 #! /usr/bin/python3
 
 ##--------------------------------------------------------------------\
-#   ArrayCalculator  blackman_array.py
+#   ArrayCalculator  bartlett_array.py
 #
-#   Blackman linear array: a three-term cosine taper,
-#   a(n) = 0.42 + 0.5 cos(2 pi p) + 0.08 cos(4 pi p). The extra term
-#   suppresses sidelobes to roughly -56 to -58 dB -- the lowest of the
-#   closed-form tapers here -- at the cost of the widest main beam and
-#   lowest aperture efficiency. Reference: Balanis, Antenna Theory;
-#   Harris (1978).
+#   Bartlett linear array: the triangular (linear) taper in its
+#   zero-endpoint form,
+#
+#       a(n) = 1 - |2 n / (N-1)|,   n = -(N-1)/2 .. (N-1)/2
+#
+#   so the two edge elements go to exactly zero. This is the textbook
+#   "Bartlett window" and differs from triangular_array.py, which uses an
+#   (m+1) denominator to keep the edge elements nonzero (a true zero-edge
+#   element is electrically an (N-2)-element array). The two are the same
+#   distribution apart from that endpoint convention; both place the first
+#   sidelobe near -26 dB. Provided separately so the endpoint distinction
+#   is explicit. Reference: Balanis, Antenna Theory; Harris (1978).
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees, pi
+from math import log10, sqrt, radians, degrees
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
-class BlackmanArray(ArrayCommon):
+class BartlettArray(ArrayCommon):
     def __init__(self, args):
         super().__init__(args)
         self.args = args
 
     # --- synthesis -----------------------------------------------------
     def amplitudes(self, N):
-        # Classic (unexact) Blackman three-term coefficients.
-        x = self.window_x(N)   # n/N (default) or n/(N-1); see --window-def
-        return (0.42
-                + 0.5 * np.cos(2.0 * pi * x)
-                + 0.08 * np.cos(4.0 * pi * x))
+        n = np.arange(N) - (N - 1) / 2.0
+        ratio = 2.0 * n / (N - 1) if N > 1 else np.zeros(N)
+        return np.clip(1.0 - np.abs(ratio), 0.0, None)
 
     def hpbw(self, N):
         amps = self.amplitudes(N)
@@ -40,7 +44,7 @@ class BlackmanArray(ArrayCommon):
         return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
 
     # --- driver --------------------------------------------------------
-    def blackman_array_calculator(self):
+    def bartlett_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
 
@@ -62,7 +66,7 @@ class BlackmanArray(ArrayCommon):
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Blackman Array (N=%d)" % N,
+            self.plot_pattern(amps_norm, title="Bartlett Array (N=%d)" % N,
                               style=getattr(self.args, "plot_style", "both"))
 
         if self.args.variable_return:

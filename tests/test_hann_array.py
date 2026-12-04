@@ -10,8 +10,8 @@
 import numpy as np
 import pytest
 
-from hann_array import HannArray
-from array_calculator import ArrayCalculator
+from arraycalculator.hann_array import HannArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 
@@ -64,7 +64,7 @@ class TestHannCosineSquaredEquivalence:
     def test_identical_to_cosine_squared(self):
         # Hann and cosine-squared are the same distribution
         # (0.5 + 0.5 cos(2x) == cos^2(x)); verify byte-for-byte across N.
-        from cosine_squared_array import CosineSquaredArray
+        from arraycalculator.cosine_squared_array import CosineSquaredArray
         h = HannArray(make_args(elements=10))
         c = CosineSquaredArray(make_args(elements=10))
         for N in [5, 6, 8, 11, 16, 20]:

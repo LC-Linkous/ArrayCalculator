@@ -1,4 +1,4 @@
+# Runtime dependencies, pinned to the versions the test suite was run on.
+# (The package metadata in pyproject.toml allows numpy>=2.0, pint>=0.24.)
 numpy==2.5.4
 pint==0.26.2
-matplotlib==3.11.2    # optional: only needed for --plot / --save
-pytest==9.2.0         # dev: test suite

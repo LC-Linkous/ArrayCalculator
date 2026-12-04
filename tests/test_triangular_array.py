@@ -11,8 +11,8 @@
 import numpy as np
 import pytest
 
-from triangular_array import TriangularArray
-from array_calculator import ArrayCalculator
+from arraycalculator.triangular_array import TriangularArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 
@@ -46,7 +46,7 @@ class TestTriangularPattern:
         assert peak_sidelobe_db(t, amps) == pytest.approx(-26.5, abs=1.0)
 
     def test_lower_sidelobes_than_uniform(self):
-        from uniform_array import UniformArray
+        from arraycalculator.uniform_array import UniformArray
         N = 20
         t = TriangularArray(make_args(elements=N))
         u = UniformArray(make_args(elements=N))

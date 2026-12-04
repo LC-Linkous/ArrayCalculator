@@ -27,7 +27,7 @@
 from math import log10, cos, pi, radians
 import numpy as np
 
-from array_common import ArrayCommon
+from .array_common import ArrayCommon
 
 
 class WoodwardLawsonArray(ArrayCommon):
@@ -101,12 +101,15 @@ class WoodwardLawsonArray(ArrayCommon):
         # needs the conjugate phase:
         #   a_n = (1/N) sum_m b_m exp(-j 2 pi x_n cos(theta_m))
         #       = (1/N) sum_m b_m exp(-j 2 pi m n / N).
-        n_idx = np.arange(N) - (N - 1) / 2.0
-        amps = np.zeros(N, dtype=complex)
-        for mi, bm in zip(m, b_m):
-            if bm == 0.0:
-                continue
-            amps += bm * np.exp(-1j * 2.0 * pi * mi * n_idx / N) / N
+        #
+        # With m = k - c and n = l - c (c = (N-1)/2, k and l = 0..N-1) the
+        # exponent factors as
+        #   -2 pi m n / N = -2 pi k l / N + 2 pi c (k + l) / N - 2 pi c^2 / N,
+        # so the whole superposition is one length-N FFT.
+        c = (N - 1) / 2.0
+        idx = np.arange(N)
+        twist = np.exp(2j * pi * c * idx / N)
+        amps = twist * np.exp(-2j * pi * c * c / N) * np.fft.fft(b_m * twist) / N
         # for a target symmetric about broadside the excitations are real
         # (but can be negative, i.e. 180 deg phase)
         return amps

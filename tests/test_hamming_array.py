@@ -10,8 +10,8 @@
 import numpy as np
 import pytest
 
-from hamming_array import HammingArray
-from array_calculator import ArrayCalculator
+from arraycalculator.hamming_array import HammingArray
+from arraycalculator.array_calculator import ArrayCalculator
 from test_helpers import make_args, peak_sidelobe_db
 
 
