@@ -11,7 +11,7 @@
 #   Harris (1978).
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees, pi
+from math import pi
 import numpy as np
 
 from .array_common import ArrayCommon
@@ -42,28 +42,4 @@ class BlackmanArray(ArrayCommon):
     # --- driver --------------------------------------------------------
     def blackman_array_calculator(self):
         N = self.args.elements
-        d_over_lambda = self.args.spacing
-
-        amps = self.amplitudes(N)
-        amps_norm = self.normalize(amps)
-        hpbw_rad = self.hpbw(N)
-        D0 = self.directivity(N, d_over_lambda, amps)
-        D0_db = 10.0 * log10(D0)
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            self.list_print("Amplitudes (normalized)", amps_norm)
-            self.report_spacing(d_over_lambda)
-            self.print_hpbw(hpbw_rad)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-            self.warn_grating_lobes(amps)
-
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Blackman Array (N=%d)" % N,
-                              style=getattr(self.args, "plot_style", "both"))
-
-        if self.args.variable_return:
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db
+        return self.taper_driver(self.amplitudes(N), "Blackman Array (N=%d)" % N)

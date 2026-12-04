@@ -517,6 +517,58 @@ class ArrayCommon:
         # Value returned by --variable_return: degrees, or None if undefined.
         return None if hpbw_rad is None else degrees(hpbw_rad)
 
+    # --- shared driver for the closed-form tapers -----------------------
+    def taper_driver(self, amps, title, design=(), reference=(), show_raw=False):
+        # The run every closed-form taper performs: normalise, read HPBW and
+        # directivity off the array factor, print / export / plot / return.
+        # Uniform, binomial, triangular, Bartlett, cosine, cosine-squared,
+        # Hann, Hamming, Blackman and Kaiser each carried a copy of this;
+        # they now differ only in what they pass in:
+        #   amps      : raw amplitudes from the class's own amplitudes()
+        #   title     : plot title
+        #   design    : (name, value[, unit]) lines printed after N
+        #               (Kaiser's beta)
+        #   reference : (name, value[, unit]) lines printed after the
+        #               directivity (binomial's closed-form approximations)
+        #   show_raw  : also print the un-normalised amplitudes
+        #
+        # HPBW and directivity deliberately come from hpbw_rad() and
+        # directivity_integral() here, never from a class's own hpbw() /
+        # directivity(): those take different arguments from class to
+        # class, and BinomialArray's are the textbook approximations, not
+        # the exact values.
+        amps = np.asarray(amps, dtype=float)
+        N = len(amps)
+        d_over_lambda = self.args.spacing
+
+        amps_norm = self.normalize(amps)
+        hpbw_rad = self.hpbw_rad(amps)
+        D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
+        D0_db = 10.0 * log10(D0)
+
+        if not self.args.variable_return:
+            self.value_print("N", N)
+            for line in design:
+                self.value_print(*line)
+            if show_raw:
+                self.list_print("Amplitudes (raw)", amps)
+            self.list_print("Amplitudes (normalized)", amps_norm)
+            self.report_spacing(d_over_lambda)   # wavelength + d when -f is given
+            self.print_hpbw(hpbw_rad)
+            self.value_print("Directivity", D0)
+            self.value_print("Directivity", D0_db, "dB")
+            for line in reference:
+                self.value_print(*line)
+            self.warn_grating_lobes(amps)
+
+        if getattr(self.args, "csv", None):
+            self.export_pattern_csv(self.args.csv, amps_norm)
+        if getattr(self.args, "plot", False):
+            self.plot_pattern(amps_norm, title=title)
+
+        if self.args.variable_return:
+            return amps_norm, self.hpbw_out(hpbw_rad), D0_db
+
     def closed_form_valid(self):
         # The textbook closed-form HPBW / directivity expressions used by the
         # binomial and Dolph-Tschebyscheff classes assume d = lambda/2 and a

@@ -17,7 +17,6 @@
 #   is explicit. Reference: Balanis, Antenna Theory; Harris (1978).
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees
 import numpy as np
 
 from .array_common import ArrayCommon
@@ -46,28 +45,4 @@ class BartlettArray(ArrayCommon):
     # --- driver --------------------------------------------------------
     def bartlett_array_calculator(self):
         N = self.args.elements
-        d_over_lambda = self.args.spacing
-
-        amps = self.amplitudes(N)
-        amps_norm = self.normalize(amps)
-        hpbw_rad = self.hpbw(N)
-        D0 = self.directivity(N, d_over_lambda, amps)
-        D0_db = 10.0 * log10(D0)
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            self.list_print("Amplitudes (normalized)", amps_norm)
-            self.report_spacing(d_over_lambda)
-            self.print_hpbw(hpbw_rad)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-            self.warn_grating_lobes(amps)
-
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title="Bartlett Array (N=%d)" % N,
-                              style=getattr(self.args, "plot_style", "both"))
-
-        if self.args.variable_return:
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db
+        return self.taper_driver(self.amplitudes(N), "Bartlett Array (N=%d)" % N)
