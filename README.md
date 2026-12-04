@@ -144,7 +144,7 @@ from arraycalculator.binomial_array import BinomialArray
 ```
 
 The array modules are no longer importable as top-level names
-(`from binomial_array import BinomialArray` and `python src/array_calculator.py`
+(`from binomial_array import BinomialArray` and `python -m arraycalculator`
 were the layout before the package existed).
 
 
@@ -185,7 +185,7 @@ ArrayCalculator/
 │       ├── blackman_array.py
 │       ├── kaiser_array.py
 │       ├── woodward_lawson_array.py
-│       └── windowed_array.py  (staged: consolidated taper module, not yet wired in)
+│       └── windowed_array.py  (windowed_array --taper <name>: selector over the ten tapers)
 └── tests/
     ├── conftest.py            (puts src/ on sys.path so the package imports from a checkout)
     ├── test_helpers.py        (shared fixtures only; collects no tests)
@@ -195,6 +195,9 @@ ArrayCalculator/
     ├── test_validation.py     (CLI input validation)
     ├── test_large_arrays.py   (N up to 50,000: FFT sweep, directivity, syntheses)
     ├── test_package.py        (package layout, version, python -m)
+    ├── test_shared_driver.py  (the tapers' shared driver; returned values)
+    ├── test_windowed_array.py (windowed_array --taper equals each taper's own subcommand)
+    ├── test_help.py           (help / help --json agree with real behaviour)
     ├── test_window_def.py     (--window-def sampling for Hann / Hamming / Blackman)
     ├── test_normalization.py
     ├── test_uniform_array.py
@@ -249,10 +252,10 @@ kaiser_array.py           KaiserArray class. Parametric taper; shape parameter
                           beta trades beamwidth vs. sidelobe level.
 woodward_lawson_array.py  WoodwardLawsonArray class. Shaped-beam synthesis
                           (flat-top, cosecant-squared) via composing beams.
-windowed_array.py         Staged WindowedArray class: collapses the six
-                          closed-form tapers into one taper table. Not yet
-                          imported by the CLI; the standalone files remain
-                          the source of truth.
+windowed_array.py         WindowedArray class and the `windowed_array --taper`
+                          subcommand: a selector that hands the run to the
+                          taper's own class. It holds no formulas; the
+                          per-taper files remain the source of truth.
 ```
 
 All array classes inherit from `ArrayCommon`, so each method only supplies its
@@ -267,7 +270,7 @@ usage: arraycalculator [--help] [--version]
                         bartlett_array,cosine_array,cosine_squared_array,
                         hann_array,hamming_array,blackman_array,kaiser_array,
                         dolph_tschebyscheff,taylor_array,villeneuve_array,
-                        woodward_lawson_array,evaluate}
+                        windowed_array,woodward_lawson_array,evaluate,help}
                        ...
 
 Array Calculator
@@ -351,6 +354,40 @@ With `--variable_return` nothing is printed, so the same warnings are raised
 through Python's `warnings` module as `arraycalculator.ArrayWarning` (shown on
 stderr by default; a caller can capture them or turn them into errors).
 
+**Choosing a taper by name.** `windowed_array --taper <name>` runs any of the
+ten closed-form tapers (`uniform`, `binomial`, `triangular`, `bartlett`,
+`cosine`, `cosine_squared`, `hann`, `hamming`, `blackman`, `kaiser`) through
+one subcommand, which is convenient when a script sweeps tapers:
+
+```
+python -m arraycalculator windowed_array --taper hann -N 16
+python -m arraycalculator windowed_array --taper kaiser -N 16 -beta 4
+```
+
+It is an alternative to the dedicated subcommands, not a different
+implementation: it hands the run to the same class, so
+`windowed_array --taper hann` and `hann_array` give identical output, return
+values, CSV and plots. `-beta` is accepted only with `--taper kaiser` and
+`--window-def` only with `hann`, `hamming` and `blackman`; given to any other
+taper they are an error rather than being ignored.
+
+**Discovering the interface.** For a harness driving the calculator (a script,
+AntennaCAT, an agent):
+
+```
+python -m arraycalculator help                  # subcommands and taper names
+python -m arraycalculator help taylor_array     # one subcommand: options + returned values
+python -m arraycalculator help --json           # everything, machine-readable
+```
+
+`help --json` prints one JSON object: `version`, `max_elements`, `tapers`,
+`taper_only_options`, and under `subcommands` each subcommand's `summary`,
+`returns` (the values `--variable_return` hands back, in order) and `options`
+(for each: `name`, `flags`, `type` -- `int`, `float`, `str` or `flag` --
+`required`, `default`, `choices`, `help`). It is generated from the argument
+parsers themselves, so it always matches what the command accepts. From Python
+the same dictionary is `ArrayCalculator(['help']).describe()`.
+
 **Array size.** Up to 50,000 elements are accepted. Equally spaced arrays of
 any size up to that limit run in about a second: once an aperture passes
 roughly 800 wavelengths the pattern is swept with an FFT rather than by direct
@@ -389,6 +426,7 @@ Results:
 [*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
 [*] HPBW = 10.21 deg
+[*] Peak sidelobe = -12.97 dB
 [*] Directivity = 10
 [*] Directivity = 10.00 dB
 ```
@@ -437,6 +475,7 @@ Results:
 [*] HPBW = 12.35 deg
 [*] Directivity = 8.93
 [*] Directivity = 9.51 dB
+[*] Directivity (closed-form approx.) = 9.63 dB
 ```
 
 **Dolph-Tschebyscheff, center-normalized variant**
@@ -458,6 +497,7 @@ Results:
 [*] HPBW = 10.78 deg
 [*] Directivity = 10.23
 [*] Directivity = 10.10 dB
+[*] Directivity (closed-form approx.) = 10.19 dB
 ```
 
 **Triangular taper, save a polar plot with the element-layout panel (headless-safe)**
@@ -476,6 +516,7 @@ Results:
 [*] Amplitudes (normalized) = [0.125, 0.250, 0.375, 0.500, 0.625, 0.750, 0.875, 1.000, 1.000, 0.875, 0.750, 0.625, 0.500, 0.375, 0.250, 0.125]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 8.65 deg
+[*] Peak sidelobe = -26.32 dB
 [*] Directivity = 12.71
 [*] Directivity = 11.04 dB
 ```
@@ -515,7 +556,7 @@ Results:
 
 (The directivity is integrated from the pattern at every scan angle. The
 Balanis closed form, which applies only at broadside with `d = lambda/2`, is
-printed there as an extra "closed-form approx." line under `--verbose`.)
+printed there as an extra "closed-form approx." line.)
 
 **Ordinary endfire: steer to the array axis (use closer spacing)**
 
@@ -533,6 +574,7 @@ Results:
 [*] Amplitudes (normalized) = [1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000]
 [*] Element spacing d = 0.25 lambda
 [*] HPBW = 69.42 deg
+[*] Peak sidelobe = -12.97 dB
 [*] Directivity = 10
 [*] Directivity = 10.00 dB
 ```
@@ -650,9 +692,21 @@ pattern; at or near endfire it is the full width of the beam in the plane cut
 array, so the reported values never jump as `-d` or `--scan` change. The
 binomial and Dolph-Tschebyscheff textbook closed forms (`HPBW = 1.06/sqrt(N-1)`,
 `D0 = 1.77 sqrt(N)`, and the Balanis beam-broadening formula) are approximations
-that only apply at `d = lambda/2` broadside; there, `--verbose` prints them as
-"closed-form approx." lines next to the exact values (binomial N=6: 6.37 dB
-closed form, 6.09 dB exact).
+that only apply at `d = lambda/2` broadside. There they are printed after the
+exact values, labelled "closed-form approx.":
+
+```
+[*] HPBW = 27.10 deg
+[*] Directivity = 4.06
+[*] Directivity = 6.09 dB
+[*] HPBW (closed-form approx.) = 27.16 deg
+[*] Directivity (closed-form approx.) = 6.37 dB
+```
+
+(`binomial_array -N 6`; Dolph-Tschebyscheff prints the directivity line only,
+as it has no closed-form HPBW.) At any other spacing or scan angle the closed
+forms do not exist and those lines are left out. `--variable_return` always
+returns the exact values.
 
 **Real element patterns are not modeled** -- this one is left to the user, by
 design. The tool computes the array factor only, treating every element as
@@ -847,6 +901,7 @@ python -m arraycalculator uniform_array -N 10 -f 3e9
 [*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
 [*] HPBW = 10.21 deg
+[*] Peak sidelobe = -12.97 dB
 [*] Directivity = 10
 [*] Directivity = 10.00 dB
 ```
@@ -882,6 +937,7 @@ python -m arraycalculator dolph_tschebyscheff -N 10 -sll 26 --norm edge
 [*] HPBW = 12.35 deg
 [*] Directivity = 8.93
 [*] Directivity = 9.51 dB
+[*] Directivity (closed-form approx.) = 9.63 dB
 ```
 
 
@@ -895,6 +951,7 @@ python -m arraycalculator triangular_array -N 10 -f 3e9
 [*] Wavelength = 9.99 centimeter
 [*] Element spacing d = 5.00 centimeter
 [*] HPBW = 13.46 deg
+[*] Peak sidelobe = -26.02 dB
 [*] Directivity = 8.18
 [*] Directivity = 9.13 dB
 ```
@@ -912,6 +969,7 @@ python -m arraycalculator taylor_array -N 20 -sll 30 -nbar 6 --verbose
 [*] Amplitudes (normalized) = [0.269, 0.304, 0.380, 0.492, 0.613, 0.726, 0.826, 0.910, 0.970, 1.000, 1.000, 0.970, 0.910, 0.826, 0.726, 0.613, 0.492, 0.380, 0.304, 0.269]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 6.41 deg
+[*] Peak sidelobe = -30.04 dB
 [*] Directivity = 17.17
 [*] Directivity = 12.35 dB
 ```
@@ -931,6 +989,7 @@ python -m arraycalculator villeneuve_array -N 20 -sll 30 -nbar 6
 [*] Amplitudes (normalized) = [0.266, 0.301, 0.378, 0.490, 0.612, 0.725, 0.826, 0.910, 0.970, 1.000, 1.000, 0.970, 0.910, 0.826, 0.725, 0.612, 0.490, 0.378, 0.301, 0.266]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 6.42 deg
+[*] Peak sidelobe = -30.12 dB
 [*] Directivity = 17.15
 [*] Directivity = 12.34 dB
 ```
@@ -948,6 +1007,7 @@ python -m arraycalculator bartlett_array -N 16
 [*] Amplitudes (normalized) = [0.000, 0.143, 0.286, 0.429, 0.571, 0.714, 0.857, 1.000, 1.000, 0.857, 0.714, 0.571, 0.429, 0.286, 0.143, 0.000]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 9.81 deg
+[*] Peak sidelobe = -26.26 dB
 [*] Directivity = 11.20
 [*] Directivity = 10.49 dB
 ```
@@ -964,6 +1024,7 @@ python -m arraycalculator kaiser_array -N 16 -beta 8
 [*] Amplitudes (normalized) = [0.002, 0.027, 0.096, 0.231, 0.430, 0.663, 0.874, 1.000, 1.000, 0.874, 0.663, 0.430, 0.231, 0.096, 0.027, 0.002]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 12.13 deg
+[*] Peak sidelobe = -57.93 dB
 [*] Directivity = 9.01
 [*] Directivity = 9.55 dB
 ```
@@ -1013,6 +1074,7 @@ python -m arraycalculator hamming_array -N 16
 [*] Amplitudes (normalized) = [0.090, 0.159, 0.287, 0.454, 0.635, 0.803, 0.931, 1.000, 1.000, 0.931, 0.803, 0.635, 0.454, 0.287, 0.159, 0.090]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 9.35 deg
+[*] Peak sidelobe = -41.20 dB
 [*] Directivity = 11.74
 [*] Directivity = 10.70 dB
 ```
@@ -1025,6 +1087,7 @@ python -m arraycalculator blackman_array -N 16
 [*] Amplitudes (normalized) = [0.004, 0.035, 0.113, 0.253, 0.451, 0.678, 0.880, 1.000, 1.000, 0.880, 0.678, 0.451, 0.253, 0.113, 0.035, 0.004]
 [*] Element spacing d = 0.50 lambda
 [*] HPBW = 11.79 deg
+[*] Peak sidelobe = -57.78 dB
 [*] Directivity = 9.27
 [*] Directivity = 9.67 dB
 ```
@@ -1065,13 +1128,30 @@ What comes back:
 
 | Subcommand | `getCalcedParams()` |
 |---|---|
-| every taper, `binomial_array`, `kaiser_array`, `taylor_array`, `villeneuve_array` | `(amplitudes, hpbw_deg, directivity_dB)` |
+| `uniform_array`, `triangular_array`, `bartlett_array`, `cosine_array`, `cosine_squared_array`, `hann_array`, `hamming_array`, `blackman_array`, `kaiser_array` | `(amplitudes, hpbw_deg, directivity_dB, peak_sidelobe_dB)` |
+| `binomial_array` | `(amplitudes, hpbw_deg, directivity_dB)` -- it has no sidelobes to report |
+| `windowed_array` | whatever the selected taper's own subcommand returns |
+| `taylor_array`, `villeneuve_array` | `(amplitudes, hpbw_deg, directivity_dB, peak_sidelobe_dB, sigma)` |
 | `dolph_tschebyscheff` | `(amplitudes, hpbw_deg, directivity_dB, R, z0)` |
 | `woodward_lawson_array` | `(amplitudes, phase_deg, directivity_dB)` -- a shaped beam has no single HPBW; the per-element phases are part of the design |
 | `evaluate` | a dict (see above) |
 
-`amplitudes` are normalized per `--norm`; `hpbw_deg` is `None` if the pattern
-has no half-power crossing.
+The rule is that a run returns what it computed, not what it was given: `beta`,
+`nbar` and the design sidelobe level are inputs and are not echoed back.
+
+* `amplitudes` are normalized per `--norm`.
+* `hpbw_deg` is `None` if the pattern has no half-power crossing.
+* `peak_sidelobe_dB` is the *achieved* peak sidelobe at the spacing and scan
+  angle of the run, in dB relative to the main beam (negative). It is `-inf`
+  when the pattern has no lobe outside the main beam (printed as
+  `Peak sidelobe = none`), and close to 0 when a grating lobe is present. For
+  Taylor it is the number to check against the design level.
+* `R` is the Dolph-Tschebyscheff main-beam to sidelobe voltage ratio and `z0`
+  its Tschebyscheff scaling point; `sigma` is the Taylor / Villeneuve dilation
+  factor.
+
+The same values are printed in a normal run (`[*] Peak sidelobe = -31.45 dB`
+follows the HPBW line).
 
 
 **Export the pattern to CSV and steer the beam to 60 degrees:**
@@ -1337,7 +1417,8 @@ pipeline that turns excitations into a pattern, figures of merit, and output.
   signal that the figures no longer describe a single beam.
 * **Woodward-Lawson defaults** (sector, floor, the in-sector ripple vs. N
   tradeoff) are reasonable but not yet tuned against worked teaching examples.
-* The staged `windowed_array.py` consolidation is not yet wired into the CLI.
+* Dolph-Tschebyscheff, Taylor, Villeneuve and Woodward-Lawson still carry their
+  own driver methods; the ten closed-form tapers share `ArrayCommon.taper_driver`.
 
 ## References
 
