@@ -33,15 +33,6 @@ class BartlettArray(ArrayCommon):
         ratio = 2.0 * n / (N - 1) if N > 1 else np.zeros(N)
         return np.clip(1.0 - np.abs(ratio), 0.0, None)
 
-    def hpbw(self, N):
-        amps = self.amplitudes(N)
-        return self.hpbw_rad(amps)
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def bartlett_array_calculator(self):
         N = self.args.elements

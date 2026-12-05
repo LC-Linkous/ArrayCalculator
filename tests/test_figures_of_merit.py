@@ -34,25 +34,28 @@ class TestDirectivity:
         h = HammingArray(make_args(elements=16, spacing=d))
         amps = h.amplitudes(16)
         pos = np.arange(16) * d
-        assert h.directivity(16, d, amps) == pytest.approx(
+        assert h.directivity_integral(amps, d_over_lambda=d) == pytest.approx(
             _brute_directivity(amps, pos, np.zeros(16)), rel=1e-3)
 
     def test_grating_lobes_no_longer_inflate_directivity(self):
         # Regression: eff * 2 N d / lambda reported 14.5 dB at d = 1.2 lambda;
         # the grating lobe drops the true value to ~9.7 dB.
         h = HammingArray(make_args(elements=16, spacing=1.2))
-        d0_db = 10 * np.log10(h.directivity(16, 1.2, h.amplitudes(16)))
+        d0_db = 10 * np.log10(h.directivity_integral(h.amplitudes(16), d_over_lambda=1.2))
         assert d0_db == pytest.approx(9.73, abs=0.1)
 
     def test_uniform_broadside_half_wave_is_N(self):
         u = UniformArray(make_args(elements=10))
-        assert u.directivity(10, 0.5) == pytest.approx(10.0, rel=1e-6)
+        assert u.directivity_integral(u.amplitudes(10), d_over_lambda=0.5) == pytest.approx(
+            10.0, rel=1e-6)
 
     def test_steering_is_accounted_for(self):
         # Endfire (scan 0) directivity is about twice broadside at d = lambda/4.
         bs = UniformArray(make_args(elements=20, spacing=0.25, scan=90.0))
         ef = UniformArray(make_args(elements=20, spacing=0.25, scan=0.0))
-        ratio = ef.directivity(20, 0.25) / bs.directivity(20, 0.25)
+        amps = np.ones(20)
+        ratio = (ef.directivity_integral(amps, d_over_lambda=0.25)
+                 / bs.directivity_integral(amps, d_over_lambda=0.25))
         assert 1.7 < ratio < 2.3
 
     def test_binomial_off_half_wave_uses_integral(self):

@@ -21,7 +21,6 @@
 #   the resulting zero pattern.
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, pi, radians, degrees
 import numpy as np
 
 from .array_common import ArrayCommon
@@ -97,14 +96,6 @@ class VilleneuveArray(ArrayCommon):
         amps = np.abs(np.real(coeffs))
         amps = 0.5 * (amps + amps[::-1])   # enforce symmetry numerically
         return amps, R, sigma
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
-    def hpbw(self, N, amps):
-        return self.hpbw_rad(amps)
 
     # --- driver --------------------------------------------------------
     def villeneuve_array_calculator(self):

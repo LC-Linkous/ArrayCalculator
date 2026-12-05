@@ -27,8 +27,9 @@ class TestUniformArray:
     def test_directivity_equals_N_at_half_wave(self):
         # D0 = N for a uniform broadside array at d = lambda/2.
         u = UniformArray(make_args(elements=10))
-        assert u.directivity(10, 0.5) == pytest.approx(10.0)
-        assert u.directivity(20, 0.5) == pytest.approx(20.0)
+        for N in (10, 20):
+            D0 = u.directivity_integral(u.amplitudes(N), d_over_lambda=0.5)
+            assert D0 == pytest.approx(float(N))
 
     def test_sidelobe_level_about_13db(self):
         # Uniform array's first sidelobe is the classic ~-13.2 dB.

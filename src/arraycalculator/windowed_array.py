@@ -81,14 +81,6 @@ class WindowedArray(ArrayCommon):
     def amplitudes(self, N, taper=None):
         return self.taper_object(taper).amplitudes(N)
 
-    def hpbw(self, N, taper=None):
-        return self.hpbw_rad(self.amplitudes(N, taper))
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
     # --- driver ------------------------------------------------------------
     def windowed_array_calculator(self):
         cls, driver, _ = self._entry()

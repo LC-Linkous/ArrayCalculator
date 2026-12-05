@@ -28,15 +28,6 @@ class CosineArray(ArrayCommon):
         n = np.arange(N) - (N - 1) / 2.0
         return np.abs(np.cos(pi * n / N))
 
-    def hpbw(self, N):
-        amps = self.amplitudes(N)
-        return self.hpbw_rad(amps)
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def cosine_array_calculator(self):
         N = self.args.elements

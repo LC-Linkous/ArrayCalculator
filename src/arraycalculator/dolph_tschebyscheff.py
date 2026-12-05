@@ -18,7 +18,7 @@
 #   the precise numerical results of that same method.
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, radians, degrees
+from math import log10
 import numpy as np
 
 from .array_common import ArrayCommon

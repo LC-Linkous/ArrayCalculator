@@ -29,18 +29,6 @@ class TriangularArray(ArrayCommon):
         n = np.arange(N) - m
         return 1.0 - np.abs(n) / (m + 1.0)
 
-    def hpbw(self, N):
-        # Computed directly from the array factor (-3 dB crossings), the
-        # same approach used by the uniform and Taylor arrays for accuracy
-        # across N.
-        amps = self.amplitudes(N)
-        return self.hpbw_rad(amps)
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def triangular_array_calculator(self):
         N = self.args.elements

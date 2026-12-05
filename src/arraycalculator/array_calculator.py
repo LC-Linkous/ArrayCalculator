@@ -249,7 +249,7 @@ class ArrayCalculator:
 
         subparsers = main_parser.add_subparsers(help='sub-command help',
                                                 dest='subparser_name')
-        self._parser, self._subparsers = main_parser, subparsers
+        self._subparsers = subparsers
 
         # Arrays that take only the common arguments.
         for name in SIMPLE_ARRAYS:

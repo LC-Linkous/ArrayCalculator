@@ -27,15 +27,6 @@ class HammingArray(ArrayCommon):
         x = self.window_x(N)   # n/N (default) or n/(N-1); see --window-def
         return 0.54 + 0.46 * np.cos(2.0 * pi * x)
 
-    def hpbw(self, N):
-        amps = self.amplitudes(N)
-        return self.hpbw_rad(amps)
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def hamming_array_calculator(self):
         N = self.args.elements

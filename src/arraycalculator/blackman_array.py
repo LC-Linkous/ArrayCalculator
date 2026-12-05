@@ -30,15 +30,6 @@ class BlackmanArray(ArrayCommon):
                 + 0.5 * np.cos(2.0 * pi * x)
                 + 0.08 * np.cos(4.0 * pi * x))
 
-    def hpbw(self, N):
-        amps = self.amplitudes(N)
-        return self.hpbw_rad(amps)
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def blackman_array_calculator(self):
         N = self.args.elements

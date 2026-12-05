@@ -12,7 +12,7 @@
 
 import csv as _csv
 import warnings
-from math import log10, cos, sin, sqrt, pi, radians, degrees
+from math import log10, cos, sqrt, pi, radians, degrees
 import numpy as np
 from pint import UnitRegistry  # pip install pint
 ureg = UnitRegistry()

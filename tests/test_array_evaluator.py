@@ -25,7 +25,8 @@ class TestEvaluatorRoundTrip:
         ev = ArrayEvaluator(make_args())
         res = ev.evaluate(np.arange(N) * d, np.ones(N), np.zeros(N))
         u = UniformArray(make_args(elements=N))
-        assert res["directivity"] == pytest.approx(u.directivity(N, d), rel=1e-3)
+        assert res["directivity"] == pytest.approx(
+            u.directivity_integral(u.amplitudes(N), d_over_lambda=d), rel=1e-3)
         assert res["peak_theta_deg"] == pytest.approx(90.0, abs=0.5)
         assert res["peak_sidelobe_db"] == pytest.approx(-13.0, abs=0.5)
 

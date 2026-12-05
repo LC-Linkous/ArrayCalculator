@@ -9,7 +9,6 @@
 #   synthesis-only flags it would otherwise ignore.
 ##--------------------------------------------------------------------\
 
-import numpy as np
 import pytest
 
 from arraycalculator.array_calculator import ArrayCalculator

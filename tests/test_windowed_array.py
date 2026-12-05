@@ -131,7 +131,6 @@ def test_class_delegates_amplitudes(taper):
     args = make_args(elements=12)
     w = WindowedArray(args, taper=taper)
     assert np.array_equal(w.amplitudes(12), TAPERS[taper][0](args).amplitudes(12))
-    assert w.hpbw(12) == w.hpbw_rad(w.amplitudes(12))
 
 
 def test_class_honours_window_def():

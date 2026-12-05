@@ -24,19 +24,6 @@ class UniformArray(ArrayCommon):
         # Every element fed equally.
         return np.ones(N, dtype=float)
 
-    def hpbw(self, N, d_over_lambda):
-        # Read directly from the array factor (-3 dB crossings), so it holds
-        # for any N, spacing and --scan angle, including endfire.
-        return self.hpbw_rad(self.amplitudes(N))
-
-    def directivity(self, N, d_over_lambda):
-        # Exact pattern-integral directivity. Equals N at d = lambda/2
-        # broadside and ~2 N d / lambda below the grating-lobe onset, but
-        # stays correct when grating lobes appear or the beam is steered
-        # (endfire roughly doubles it).
-        return self.directivity_integral(self.amplitudes(N),
-                                         d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def uniform_array_calculator(self):
         N = self.args.elements

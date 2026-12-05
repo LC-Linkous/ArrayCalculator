@@ -14,7 +14,7 @@
 #   design level before the natural (uniform-like) decay takes over.
 ##--------------------------------------------------------------------\
 
-from math import log10, sqrt, pi, radians, degrees
+from math import sqrt, pi
 import numpy as np
 
 from .array_common import ArrayCommon, MAX_NBAR, MAX_SIDELOBE_DB
@@ -28,12 +28,6 @@ class TaylorArray(ArrayCommon):
     # --- synthesis -----------------------------------------------------
     def voltage_ratio(self, sll_db):
         return 10.0 ** (sll_db / 20.0)
-
-    def _zero(self, n, nbar, A, sigma):
-        # nth zero of the Taylor pattern: scaled for n < nbar, integer beyond.
-        if n < nbar:
-            return sigma * sqrt(A ** 2 + (n - 0.5) ** 2)
-        return float(n)
 
     def coefficients(self, sll_db, nbar):
         # F_1 .. F_{nbar-1}: the Taylor pattern at its integer sample points.
@@ -132,15 +126,6 @@ class TaylorArray(ArrayCommon):
         self.warn("peak sidelobe is %.2f dB, %.2f dB short of the -%g dB "
                   "design level: %s." % (achieved, short, sll_db, why))
         return achieved
-
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity: correct for any spacing
-        # (including grating lobes) and any --scan angle.
-        return self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-
-    def hpbw(self, N, amps):
-        # Computed directly from the array factor (-3 dB crossings).
-        return self.hpbw_rad(amps)
 
     # --- driver --------------------------------------------------------
     def taylor_array_calculator(self):

@@ -55,8 +55,11 @@ def test_figures_come_from_the_array_factor_functions(name, extra, monkeypatch):
     # Make every class's own hpbw() / directivity() return nonsense. The
     # reported figures must not move. (BinomialArray still calls its own,
     # legitimately, for the labelled closed-form reference lines.)
-    monkeypatch.setattr(cls, "hpbw", lambda self, *a, **k: 999.0)
-    monkeypatch.setattr(cls, "directivity", lambda self, *a, **k: 999.0)
+    # Only BinomialArray still has such methods; for the others this plants
+    # one, so the test also fails if the driver ever starts calling
+    # self.hpbw() / self.directivity() again.
+    monkeypatch.setattr(cls, "hpbw", lambda self, *a, **k: 999.0, raising=False)
+    monkeypatch.setattr(cls, "directivity", lambda self, *a, **k: 999.0, raising=False)
     amps_norm, hpbw, d0_db = _run([name, "-N", "12", "--variable_return"] + extra)[:3]
 
     # the same numbers, computed directly
@@ -203,9 +206,8 @@ def test_parametric_figures_come_from_the_array_factor(name, extra, monkeypatch)
     cls, opts = PARAMETRIC[name]
     # DolphTschebyscheff.directivity() is the Balanis closed form; none of
     # these may leak into the reported figures.
-    monkeypatch.setattr(cls, "directivity", lambda self, *a, **k: 999.0)
-    if hasattr(cls, "hpbw"):
-        monkeypatch.setattr(cls, "hpbw", lambda self, *a, **k: 999.0)
+    monkeypatch.setattr(cls, "directivity", lambda self, *a, **k: 999.0, raising=False)
+    monkeypatch.setattr(cls, "hpbw", lambda self, *a, **k: 999.0, raising=False)
     out = _run([name, "-N", "12", "--variable_return"] + opts + extra)
     args = ArrayCalculator([name, "-N", "12"] + opts + extra).getArgs()
     obj = cls(args)
@@ -251,3 +253,39 @@ def test_plot_marks_the_design_sidelobe_level(monkeypatch):
     assert [c["sll_db"] for c in calls] == [26.0, 30.0, None]
     assert calls[0]["title"] == "Dolph-Tschebyscheff (N=10, 26 dB)"
     assert calls[1]["title"] == "Taylor Array (N=20, 30 dB, nbar=5)"
+
+
+# ----------------------------------------------------------------------
+# One meaning per method name
+# ----------------------------------------------------------------------
+def test_only_closed_forms_are_called_hpbw_or_directivity():
+    # Every class used to carry hpbw() and directivity(). On most they were
+    # one-line pass-throughs to the exact ArrayCommon functions; on
+    # BinomialArray and DolphTschebyscheff the same names are the textbook
+    # approximations. The pass-throughs are gone: the exact figures are
+    # hpbw_rad() / hpbw_deg() / directivity_integral() on every class, and
+    # a class-level hpbw() or directivity() now always means something
+    # specific to that method.
+    import importlib
+    import pkgutil
+    import arraycalculator
+    owners = {"hpbw": set(), "directivity": set()}
+    for mod in pkgutil.iter_modules(arraycalculator.__path__):
+        module = importlib.import_module("arraycalculator." + mod.name)
+        for obj in vars(module).values():
+            if isinstance(obj, type) and obj.__module__ == module.__name__:
+                for name in owners:
+                    if name in vars(obj):
+                        owners[name].add(obj.__name__)
+    assert owners["hpbw"] == {"BinomialArray"}
+    assert owners["directivity"] == {"BinomialArray", "DolphTschebyscheff",
+                                     "WoodwardLawsonArray"}
+
+
+@pytest.mark.parametrize("name", sorted(TAPERS))
+def test_exact_figures_are_available_on_every_class(name):
+    args = ArrayCalculator([name, "-N", "12"]).getArgs()
+    obj = TAPERS[name][0](args)
+    amps = obj.amplitudes(12)
+    assert obj.hpbw_deg(amps) > 0
+    assert obj.directivity_integral(amps, d_over_lambda=0.5) > 1.0
