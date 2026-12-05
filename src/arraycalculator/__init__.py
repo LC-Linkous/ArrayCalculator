@@ -11,7 +11,7 @@
 ##--------------------------------------------------------------------\
 
 # The one place the version is written; pyproject.toml reads it from here.
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 from .array_calculator import ArrayCalculator, cli, main  # noqa: E402
 from .array_common import ArrayCommon, ArrayWarning, C_LIGHT, MAX_ELEMENTS  # noqa: E402

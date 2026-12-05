@@ -24,7 +24,7 @@
 #   Reference: Woodward & Lawson (1948); Balanis, Antenna Theory.
 ##--------------------------------------------------------------------\
 
-from math import log10, cos, pi, radians
+from math import cos, pi, radians
 import numpy as np
 
 from .array_common import ArrayCommon
@@ -114,62 +114,27 @@ class WoodwardLawsonArray(ArrayCommon):
         # (but can be negative, i.e. 180 deg phase)
         return amps
 
-    def directivity(self, N, d_over_lambda, amps):
-        # Exact pattern-integral directivity of the complex excitation.
-        amps = np.asarray(amps)
-        if not np.any(amps):
-            return 0.0
-        return self.directivity_integral(np.abs(amps), phases=np.angle(amps),
-                                         d_over_lambda=d_over_lambda)
-
     # --- driver --------------------------------------------------------
     def woodward_lawson_array_calculator(self):
         N = self.args.elements
         d_over_lambda = self.args.spacing
         shape = getattr(self.args, "shape", "flat_top")
+        amps_c = self.amplitudes(N, d_over_lambda)       # complex excitation
 
-        amps_c = self.amplitudes(N, d_over_lambda)
-        mag = np.abs(amps_c)
-        phase = np.angle(amps_c)                 # radians
-        amps_norm = self.normalize(mag)
-        # Report phases in (-180, 180] with numerical noise cleaned up, so a
-        # real excitation prints as exactly 0 or 180 deg.
-        phase_deg = np.round(np.degrees(phase), 9) + 0.0
-        phase_deg[phase_deg <= -180.0] += 360.0
-        phase_deg[mag < 1e-12 * max(mag.max(), 1e-300)] = 0.0
-        positions = np.arange(N) * d_over_lambda
-        D0 = self.directivity(N, d_over_lambda, amps_c)
-        D0_db = 10.0 * log10(D0) if D0 > 0 else float("nan")
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            print("[*] Target shape =", shape)
-            if self.args.verbose:
-                # Accepted but probably not what was meant.
-                sector = getattr(self.args, "sector", 30.0)
-                floor = getattr(self.args, "floor", 0.0)
-                if sector > 180.0:
-                    print("[!] Warning: --sector %g deg is wider than the whole "
-                          "0..180 deg pattern; it acts as 180." % sector)
-                if floor >= 1.0:
-                    print("[!] Warning: --floor %g is at or above the shaped "
-                          "beam's own level (1.0), so the pattern outside the "
-                          "sector is no lower than inside it." % floor)
-            self.list_print("Amplitudes (normalized)", amps_norm)
-            self.list_print("Excitation phase (deg)", phase_deg)
-            self.report_spacing(d_over_lambda)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-
-        # The excitation phases already point the shaped beam at --scan, so
-        # they are passed explicitly (no extra progressive steering phase).
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, mag, positions=positions,
-                                    phases=phase)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(mag, title="Woodward-Lawson (%s, N=%d)" % (shape, N),
-                              style=getattr(self.args, "plot_style", "both"),
-                              positions=positions, phases=phase)
-
-        if self.args.variable_return:
-            return amps_norm, phase_deg, D0_db
+        design = ["[*] Target shape = %s" % shape]
+        if self.args.verbose:
+            # Accepted but probably not what was meant.
+            sector = getattr(self.args, "sector", 30.0)
+            floor = getattr(self.args, "floor", 0.0)
+            if sector > 180.0:
+                design.append("[!] Warning: --sector %g deg is wider than the whole "
+                              "0..180 deg pattern; it acts as 180." % sector)
+            if floor >= 1.0:
+                design.append("[!] Warning: --floor %g is at or above the shaped "
+                              "beam's own level (1.0), so the pattern outside the "
+                              "sector is no lower than inside it." % floor)
+        # Shaped beam: returns (amplitudes, phase_deg, directivity_dB); see
+        # ArrayCommon.taper_driver.
+        return self.taper_driver(np.abs(amps_c),
+                                 "Woodward-Lawson (%s, N=%d)" % (shape, N),
+                                 design=design, phases=np.angle(amps_c), shaped=True)

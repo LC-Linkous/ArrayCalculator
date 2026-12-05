@@ -533,19 +533,31 @@ class ArrayCommon:
         # Value returned by --variable_return: degrees, or None if undefined.
         return None if hpbw_rad is None else degrees(hpbw_rad)
 
-    # --- shared driver for every amplitude taper ------------------------
+    @staticmethod
+    def phase_degrees(amps, phases):
+        # Per-element excitation phase for display: degrees in (-180, 180],
+        # rounded to 1e-9 so that -0.0 and 179.9999999999 do not appear, and
+        # 0 for an element with no amplitude (its phase means nothing).
+        amps = np.asarray(amps, dtype=float)
+        phase_deg = np.round(np.degrees(phases), 9) + 0.0
+        phase_deg[phase_deg <= -180.0] += 360.0
+        phase_deg[amps < 1e-12 * max(amps.max(), 1e-300)] = 0.0
+        return phase_deg
+
+    # --- shared driver for every synthesis method -----------------------
     def taper_driver(self, amps, title, design=(), reference=(), show_raw=False,
                      sidelobe=True, norm_label="normalized", plot_sll=None,
-                     checks=(), extra_returns=()):
+                     checks=(), extra_returns=(), phases=None, shaped=False):
         # The run every real-amplitude synthesis performs: normalise, read
         # HPBW, peak sidelobe and directivity off the array factor, print /
-        # warn / export / plot / return. Thirteen classes carried a copy of
-        # this (the ten closed-form tapers, Dolph-Tschebyscheff, Taylor and
-        # Villeneuve); they now differ only in what they pass in:
-        #   amps          : raw amplitudes from the class's own amplitudes()
+        # warn / export / plot / return. Every synthesis class carried a
+        # copy of this; they now differ only in what they pass in:
+        #   amps          : raw amplitudes (magnitudes) from the class's own
+        #                   amplitudes()
         #   title         : plot title
-        #   design        : (name, value[, unit]) lines printed after N
-        #                   (sidelobe level, nbar, beta, R, z0, sigma ...)
+        #   design        : lines printed after N: (name, value[, unit])
+        #                   tuples (sidelobe level, nbar, beta, R, z0,
+        #                   sigma ...) or ready-made strings
         #   reference     : (name, value[, unit]) lines printed after the
         #                   directivity (closed-form approximations)
         #   show_raw      : also print the un-normalised amplitudes
@@ -556,38 +568,55 @@ class ArrayCommon:
         #   checks        : callables run after the grating-lobe check, on
         #                   every path (Taylor's design-level warning)
         #   extra_returns : method-specific values appended to the result
+        #   phases        : per-element excitation phases in radians, for a
+        #                   synthesis whose excitation is complex. Default:
+        #                   the progressive phase that steers to --scan.
+        #                   When given they are printed with the amplitudes.
+        #   shaped        : the pattern is a shaped beam (Woodward-Lawson),
+        #                   not a pencil beam. A shaped beam has no single
+        #                   beamwidth or sidelobe level and its flat top is
+        #                   not a grating lobe, so HPBW, peak sidelobe and
+        #                   the grating-lobe check are all skipped, and the
+        #                   phases take the HPBW's place in the result.
         #
-        # Returns (amplitudes, hpbw_deg, directivity_dB[, peak_sidelobe_dB]
-        # [, *extra_returns]) under --variable_return.
+        # Returns under --variable_return:
+        #   (amplitudes, hpbw_deg, directivity_dB[, peak_sidelobe_dB]
+        #    [, *extra_returns])
+        #   (amplitudes, phase_deg, directivity_dB[, *extra_returns])  shaped
         #
         # HPBW and directivity deliberately come from hpbw_rad() and
         # directivity_integral() here, never from a class's own hpbw() /
         # directivity(): those take different arguments from class to
         # class, and BinomialArray's and DolphTschebyscheff's are the
         # textbook approximations, not the exact values.
-        #
-        # Woodward-Lawson is not run through this: its excitation is complex
-        # (per-element phases are part of the result), it has no HPBW or
-        # sidelobe figure, and it would need a switch for nearly every line.
         amps = np.asarray(amps, dtype=float)
         N = len(amps)
         d_over_lambda = self.args.spacing
+        if shaped:
+            sidelobe = False
+        phase_deg = None if phases is None else self.phase_degrees(amps, phases)
 
         amps_norm = self.normalize(amps)
-        hpbw_rad = self.hpbw_rad(amps)
-        D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-        D0_db = 10.0 * log10(D0)
-        sll_db = self.peak_sidelobe_db(amps) if sidelobe else None
+        hpbw_rad = None if shaped else self.hpbw_rad(amps, phases=phases)
+        D0 = self.directivity_integral(amps, phases=phases, d_over_lambda=d_over_lambda)
+        D0_db = 10.0 * log10(D0) if D0 > 0 else float("nan")
+        sll_db = self.peak_sidelobe_db(amps, phases=phases) if sidelobe else None
 
         if not self.args.variable_return:
             self.value_print("N", N)
             for line in design:
-                self.value_print(*line)
+                if isinstance(line, str):
+                    print(line)
+                else:
+                    self.value_print(*line)
             if show_raw:
                 self.list_print("Amplitudes (raw)", amps)
             self.list_print("Amplitudes (%s)" % norm_label, amps_norm)
+            if phase_deg is not None:
+                self.list_print("Excitation phase (deg)", phase_deg)
             self.report_spacing(d_over_lambda)   # wavelength + d when -f is given
-            self.print_hpbw(hpbw_rad)
+            if not shaped:
+                self.print_hpbw(hpbw_rad)
             if sidelobe:
                 self.print_sidelobe(sll_db)
             self.value_print("Directivity", D0)
@@ -596,17 +625,25 @@ class ArrayCommon:
                 self.value_print(*line)
         # Outside the print block on purpose: a --variable_return caller
         # must hear about a grating lobe (and any other check) too.
-        self.warn_grating_lobes(amps)
+        if not shaped:
+            self.warn_grating_lobes(amps, phases=phases)
         for check in checks:
             check()
 
+        # The pattern is the same whichever scaling of the amplitudes it is
+        # computed from, to rounding. Each method keeps the scaling it has
+        # always exported (normalised for the real tapers, raw magnitudes
+        # for a complex excitation) so that existing CSV output does not
+        # change in its last digit.
+        pattern_amps = amps_norm if phases is None else amps
         if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
+            self.export_pattern_csv(self.args.csv, pattern_amps, phases=phases)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title=title, sll_db=plot_sll)
+            self.plot_pattern(pattern_amps, title=title, sll_db=plot_sll, phases=phases)
 
         if self.args.variable_return:
-            result = (amps_norm, self.hpbw_out(hpbw_rad), D0_db)
+            second = phase_deg if shaped else self.hpbw_out(hpbw_rad)
+            result = (amps_norm, second, D0_db)
             if sidelobe:
                 result += (sll_db,)
             return result + tuple(extra_returns)

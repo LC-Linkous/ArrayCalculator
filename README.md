@@ -139,8 +139,17 @@ from arraycalculator.binomial_array import BinomialArray
 ```
 
 The array modules are no longer importable as top-level names
-(`from binomial_array import BinomialArray` and `python -m arraycalculator`
+(`from binomial_array import BinomialArray` and `python src/array_calculator.py`
 were the layout before the package existed).
+
+**Version 2.0.0** marks the interface changes since 1.0.0, for anything written
+against the old one: the code is a package (`python -m arraycalculator` or the
+`arraycalculator` command; `from arraycalculator...` imports); `--variable_return`
+tuples are longer (see the table of returned values); warnings under
+`--variable_return` arrive as `ArrayWarning`; and the per-class `hpbw()` /
+`directivity()` pass-throughs are gone in favour of `hpbw_rad()`, `hpbw_deg()`
+and `directivity_integral()`, which every class has. `arraycalculator help
+--json` describes the current interface.
 
 
 
@@ -190,7 +199,7 @@ ArrayCalculator/
     ├── test_validation.py     (CLI input validation)
     ├── test_large_arrays.py   (N up to 50,000: FFT sweep, directivity, syntheses)
     ├── test_package.py        (package layout, version, python -m)
-    ├── test_shared_driver.py  (the tapers' shared driver; returned values)
+    ├── test_shared_driver.py  (the shared driver; returned values)
     ├── test_windowed_array.py (windowed_array --taper equals each taper's own subcommand)
     ├── test_help.py           (help / help --json agree with real behaviour)
     ├── test_window_def.py     (--window-def sampling for Hann / Hamming / Blackman)
@@ -1428,10 +1437,12 @@ pipeline that turns excitations into a pattern, figures of merit, and output.
   signal that the figures no longer describe a single beam.
 * **Woodward-Lawson defaults** (sector, floor, the in-sector ripple vs. N
   tradeoff) are reasonable but not yet tuned against worked teaching examples.
-* Every amplitude-taper method (the ten closed-form tapers, Dolph-Tschebyscheff,
-  Taylor and Villeneuve) runs through one shared driver,
-  `ArrayCommon.taper_driver`. Woodward-Lawson keeps its own: its excitation is
-  complex and it reports phases rather than a beamwidth.
+* Every synthesis method runs through one shared driver,
+  `ArrayCommon.taper_driver`; each class supplies its amplitudes and the lines
+  specific to it. Woodward-Lawson passes its per-element phases and is treated
+  as a shaped beam (no HPBW, sidelobe level or grating-lobe check). The
+  subcommands are registered in one table, `array_calculator.DRIVERS`, which
+  takes the ten tapers from `windowed_array.TAPERS`.
 
 ## References
 

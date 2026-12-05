@@ -278,8 +278,7 @@ def test_only_closed_forms_are_called_hpbw_or_directivity():
                     if name in vars(obj):
                         owners[name].add(obj.__name__)
     assert owners["hpbw"] == {"BinomialArray"}
-    assert owners["directivity"] == {"BinomialArray", "DolphTschebyscheff",
-                                     "WoodwardLawsonArray"}
+    assert owners["directivity"] == {"BinomialArray", "DolphTschebyscheff"}
 
 
 @pytest.mark.parametrize("name", sorted(TAPERS))
@@ -289,3 +288,66 @@ def test_exact_figures_are_available_on_every_class(name):
     amps = obj.amplitudes(12)
     assert obj.hpbw_deg(amps) > 0
     assert obj.directivity_integral(amps, d_over_lambda=0.5) > 1.0
+
+
+# ----------------------------------------------------------------------
+# Woodward-Lawson uses the same driver, as a shaped beam
+# ----------------------------------------------------------------------
+def test_woodward_lawson_goes_through_the_shared_driver(monkeypatch):
+    seen = []
+    real = ArrayCommon.taper_driver
+
+    def spy(self, amps, title, **kw):
+        seen.append((type(self).__name__, kw.get("shaped"), kw.get("phases") is not None))
+        return real(self, amps, title, **kw)
+    monkeypatch.setattr(ArrayCommon, "taper_driver", spy)
+    out = _run(["woodward_lawson_array", "-N", "24", "--variable_return"])
+    assert seen == [("WoodwardLawsonArray", True, True)]
+    amps, phase_deg, d0_db = out                       # phases where HPBW would be
+    assert len(amps) == len(phase_deg) == 24 and amps.max() == 1.0
+    assert set(np.unique(phase_deg)) <= {0.0, 180.0}   # symmetric target: real excitation
+
+
+@pytest.mark.parametrize("extra", [[], ["--shape", "cosecant_squared", "--scan", "80"],
+                                   ["-d", "0.4", "--sector", "45", "--floor", "0.1"]])
+def test_shaped_beam_figures_use_the_complex_excitation(extra):
+    from arraycalculator.woodward_lawson_array import WoodwardLawsonArray
+    argv = ["woodward_lawson_array", "-N", "20"] + extra
+    amps_norm, phase_deg, d0_db = _run(argv + ["--variable_return"])
+    args = ArrayCalculator(argv).getArgs()
+    w = WoodwardLawsonArray(args)
+    c = w.amplitudes(20, args.spacing)
+    exact = w.directivity_integral(np.abs(c), phases=np.angle(c), d_over_lambda=args.spacing)
+    assert d0_db == pytest.approx(10 * np.log10(exact), rel=1e-12)
+    assert np.allclose(amps_norm * np.exp(1j * np.radians(phase_deg)) * np.abs(c).max(),
+                       c, atol=1e-9 * np.abs(c).max())
+
+
+def test_shaped_beam_prints_no_beamwidth_sidelobe_or_grating_warning(capsys):
+    # A flat top is not a grating lobe, and a shaped beam has no single HPBW.
+    _run(["woodward_lawson_array", "-N", "24", "-d", "0.9"])
+    out = capsys.readouterr().out
+    assert "[*] Target shape = flat_top" in out and "[*] Excitation phase (deg) = " in out
+    for absent in ("HPBW", "Peak sidelobe", "grating lobe"):
+        assert absent not in out
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _run(["woodward_lawson_array", "-N", "24", "-d", "0.9", "--variable_return"])
+
+
+def test_phase_degrees_formatting():
+    amps = np.array([1.0, 1.0, 1.0, 0.0, 1.0])
+    ph = np.radians([0.0, -180.0, 179.9999999999999, 77.0, -1e-13])
+    assert ArrayCommon.phase_degrees(amps, ph).tolist() == [0.0, 180.0, 180.0, 0.0, 0.0]
+
+
+def test_phases_on_a_pencil_beam_keep_the_usual_figures():
+    # phases without shaped=True: same figures as the default steering
+    u = TAPERS["uniform_array"][0](ArrayCalculator(
+        ["uniform_array", "-N", "10", "--scan", "60", "--variable_return"]).getArgs())
+    amps = u.amplitudes(10)
+    _, steer = u.resolve_geometry(10)
+    default = u.taper_driver(amps, "t")
+    explicit = u.taper_driver(amps, "t", phases=steer)
+    assert explicit[1:] == default[1:]

@@ -143,3 +143,25 @@ def test_requirement_files_agree_with_the_lockfile():
     assert set(dev) == set(locked)                 # nothing locked is left out
     assert {"numpy", "pint"} <= set(runtime)
     assert {"matplotlib", "pytest"} <= set(dev) - set(runtime)
+
+
+# ----------------------------------------------------------------------
+# One registry of subcommands
+# ----------------------------------------------------------------------
+def test_every_synthesis_subcommand_is_dispatched_from_one_table():
+    from arraycalculator.array_calculator import (ArrayCalculator, DRIVERS,
+                                                  SIMPLE_ARRAYS, SUBCOMMANDS)
+    from arraycalculator.windowed_array import TAPERS
+    parsers = set(ArrayCalculator(["help"])._subparsers.choices)
+    assert parsers == set(SUBCOMMANDS)
+    assert set(DRIVERS) == parsers - {"evaluate", "help"}
+    for cls, driver in DRIVERS.values():
+        assert callable(getattr(cls, driver))
+    # the ten tapers are registered once, in windowed_array.TAPERS
+    for taper, (cls, driver, subcommand) in TAPERS.items():
+        assert DRIVERS[subcommand] == (cls, driver)
+    assert set(SIMPLE_ARRAYS) == {t[2] for t in TAPERS.values()} - {"kaiser_array"}
+
+
+def test_major_version():
+    assert arraycalculator.__version__ == "2.0.0"

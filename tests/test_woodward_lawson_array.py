@@ -145,7 +145,8 @@ class TestWoodwardLawsonCLI:
         af = np.abs((amps[None, :] * np.exp(1j * 2 * np.pi * pos[None, :]
                                             * np.cos(th)[:, None])).sum(1)) ** 2
         D = 2 * af.max() / np.trapezoid(af * np.sin(th), th)
-        assert w.directivity(24, 0.5, amps) == pytest.approx(D, rel=1e-3)
+        exact = w.directivity_integral(np.abs(amps), phases=np.angle(amps), d_over_lambda=0.5)
+        assert exact == pytest.approx(D, rel=1e-3)
 
 
 if __name__ == "__main__":

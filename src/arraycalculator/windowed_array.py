@@ -36,7 +36,10 @@ from .kaiser_array import KaiserArray
 
 
 # taper name -> (class, name of its driver method, dedicated subcommand).
-# The per-taper classes are the single definition of each distribution.
+# The per-taper classes are the single definition of each distribution,
+# and this table is the single registration of them: the CLI builds its
+# `<taper>_array` subcommands and its dispatch from it (see
+# array_calculator.DRIVERS).
 TAPERS = {
     "uniform": (UniformArray, "uniform_array_calculator", "uniform_array"),
     "binomial": (BinomialArray, "binomial_array_calculator", "binomial_array"),

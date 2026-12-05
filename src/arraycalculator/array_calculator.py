@@ -18,18 +18,8 @@ import sys
 
 from . import __version__
 
-from .binomial_array import BinomialArray
 from .dolph_tschebyscheff import DolphTschebyscheff
-from .uniform_array import UniformArray
 from .taylor_array import TaylorArray
-from .triangular_array import TriangularArray
-from .cosine_array import CosineArray
-from .cosine_squared_array import CosineSquaredArray
-from .hann_array import HannArray
-from .hamming_array import HammingArray
-from .blackman_array import BlackmanArray
-from .bartlett_array import BartlettArray
-from .kaiser_array import KaiserArray
 from .villeneuve_array import VilleneuveArray
 from .woodward_lawson_array import WoodwardLawsonArray
 from .array_evaluator import ArrayEvaluator
@@ -37,22 +27,27 @@ from .windowed_array import WindowedArray, TAPERS, TAPER_OPTIONS
 from .array_common import MAX_ELEMENTS, MAX_SIDELOBE_DB, MAX_NBAR, MAX_BETA
 
 
-# Arrays whose only inputs are the common ones (N, spacing, freq, plotting,
-# etc.) -- i.e. no method-specific flags like -sll. Maps the subcommand name
-# to (class, driver-method-name). The parametric arrays (Dolph, Taylor,
-# Villeneuve, Kaiser, Woodward-Lawson, and the evaluator) are built separately
-# below because they add their own arguments.
-SIMPLE_ARRAYS = {
-    "uniform_array": (UniformArray, "uniform_array_calculator"),
-    "binomial_array": (BinomialArray, "binomial_array_calculator"),
-    "triangular_array": (TriangularArray, "triangular_array_calculator"),
-    "bartlett_array": (BartlettArray, "bartlett_array_calculator"),
-    "cosine_array": (CosineArray, "cosine_array_calculator"),
-    "cosine_squared_array": (CosineSquaredArray, "cosine_squared_array_calculator"),
-    "hann_array": (HannArray, "hann_array_calculator"),
-    "hamming_array": (HammingArray, "hamming_array_calculator"),
-    "blackman_array": (BlackmanArray, "blackman_array_calculator"),
-}
+# Every synthesis subcommand -> (class, name of its driver method).
+#
+# The ten closed-form tapers come from the one table that defines them,
+# windowed_array.TAPERS (taper name -> class, driver, subcommand), so a
+# taper is registered in exactly one place and `<taper>_array` and
+# `windowed_array --taper <taper>` cannot point at different code.
+DRIVERS = {subcommand: (cls, driver) for cls, driver, subcommand in TAPERS.values()}
+DRIVERS.update({
+    "dolph_tschebyscheff": (DolphTschebyscheff, "dolph_tschebyscheff_calculator"),
+    "taylor_array": (TaylorArray, "taylor_array_calculator"),
+    "villeneuve_array": (VilleneuveArray, "villeneuve_array_calculator"),
+    "woodward_lawson_array": (WoodwardLawsonArray, "woodward_lawson_array_calculator"),
+    "windowed_array": (WindowedArray, "windowed_array_calculator"),
+})
+
+# The tapers whose only inputs are the common ones (N, spacing, frequency,
+# plotting ...), so their parsers can be built in a loop. Kaiser adds -beta
+# and gets its own parser below, like the parametric methods.
+SIMPLE_ARRAYS = {subcommand: (cls, driver)
+                 for taper, (cls, driver, subcommand) in TAPERS.items()
+                 if taper not in TAPER_OPTIONS["beta"]}
 
 
 _TAPER_RETURNS = ["amplitudes", "hpbw_deg", "directivity_dB", "peak_sidelobe_dB"]
@@ -257,7 +252,7 @@ class ArrayCalculator:
             _add_common_args(sp)
 
         # Raised-cosine tapers also take --window-def (sampling convention).
-        for name in ('hann_array', 'hamming_array', 'blackman_array'):
+        for name in (TAPERS[t][2] for t in TAPER_OPTIONS["window_def"]):
             subparsers.choices[name].add_argument(
                 '--window-def', dest='window_def', type=str,
                 choices=['aperture', 'symmetric'], default='aperture',
@@ -368,34 +363,9 @@ class ArrayCalculator:
     def main(self, args):
         name = args.subparser_name
 
-        if name in SIMPLE_ARRAYS:
-            cls, driver = SIMPLE_ARRAYS[name]
-            obj = cls(args)
-            self.calcedParams = getattr(obj, driver)()
-
-        elif name == 'dolph_tschebyscheff':
-            dt = DolphTschebyscheff(args)
-            self.calcedParams = dt.dolph_tschebyscheff_calculator()
-
-        elif name == 'taylor_array':
-            t = TaylorArray(args)
-            self.calcedParams = t.taylor_array_calculator()
-
-        elif name == 'villeneuve_array':
-            v = VilleneuveArray(args)
-            self.calcedParams = v.villeneuve_array_calculator()
-
-        elif name == 'kaiser_array':
-            k = KaiserArray(args)
-            self.calcedParams = k.kaiser_array_calculator()
-
-        elif name == 'woodward_lawson_array':
-            w = WoodwardLawsonArray(args)
-            self.calcedParams = w.woodward_lawson_array_calculator()
-
-        elif name == 'windowed_array':
-            w = WindowedArray(args)
-            self.calcedParams = w.windowed_array_calculator()
+        if name in DRIVERS:
+            cls, driver = DRIVERS[name]
+            self.calcedParams = getattr(cls(args), driver)()
 
         elif name == 'evaluate':
             e = ArrayEvaluator(args)
