@@ -112,3 +112,34 @@ def test_main_still_returns_results_to_python():
     from arraycalculator import cli, main
     assert len(main(["binomial_array", "-N", "6", "--variable_return"])) == 3
     assert cli(["binomial_array", "-N", "6", "--variable_return"]) is None
+
+
+# ----------------------------------------------------------------------
+# One set of pinned versions
+# ----------------------------------------------------------------------
+def _pins(path):
+    pins = {}
+    for line in (ROOT / path).read_text().splitlines():
+        line = line.split("#")[0].split(";")[0].strip()
+        if line:
+            name, version = line.split("==")
+            pins[name.lower().replace("_", "-")] = version
+    return pins
+
+
+def test_requirement_files_agree_with_the_lockfile():
+    # uv.lock is the single source of pinned versions; the requirements
+    # files are exports of it. (They used to be written by hand and had
+    # drifted: numpy 2.5.4 there, 2.5.5 in the lock.)
+    import tomllib
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    locked = {p["name"]: p["version"] for p in lock["package"] if p["name"] != "arraycalculator"}
+    runtime, dev = _pins("requirements.txt"), _pins("requirements-dev.txt")
+    assert runtime and set(runtime) < set(dev)
+    for name, version in dev.items():
+        assert locked.get(name) == version, "%s: %s in requirements, %s in uv.lock" % (
+            name, version, locked.get(name))
+    assert runtime == {n: dev[n] for n in runtime}
+    assert set(dev) == set(locked)                 # nothing locked is left out
+    assert {"numpy", "pint"} <= set(runtime)
+    assert {"matplotlib", "pytest"} <= set(dev) - set(runtime)

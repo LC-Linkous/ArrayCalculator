@@ -1,5 +1,27 @@
-# Everything needed to run the test suite and draw plots:
+# Everything needed to run the test suite and draw plots, at the exact
+# versions recorded in uv.lock (runtime + matplotlib + pytest):
+#
 #   pip install -r requirements-dev.txt
--r requirements.txt
-matplotlib==3.11.2    # optional at runtime: only --plot / --save use it
-pytest==9.2.0         # test suite
+#
+# GENERATED from uv.lock -- do not edit by hand; see requirements.txt.
+colorama==0.4.6 ; sys_platform == 'win32'
+contourpy==1.4.0
+cycler==0.12.1
+flexcache==0.3
+flexparser==0.4
+fonttools==4.69.1
+iniconfig==2.3.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+numpy==2.5.5
+packaging==26.4
+pillow==13.0.0
+pint==0.26.2
+platformdirs==4.14.9
+pluggy==1.7.0
+pygments==2.21.0
+pyparsing==3.3.3
+pytest==9.2.0
+python-dateutil==4.0.0
+typing-extensions==4.16.0
+tzdata==2026.6

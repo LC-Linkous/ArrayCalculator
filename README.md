@@ -76,27 +76,22 @@ for a plot without matplotlib installed is an error, not a skipped step.
 
 Tested on Python 3.12 and 3.13.
 
-`requirements.txt` pins the runtime dependencies to the tested versions, and
-`requirements-dev.txt` adds what the plots and the test suite need:
-
-```
-# requirements.txt
-numpy==2.5.4
-pint==0.26.2
-
-# requirements-dev.txt  (includes requirements.txt)
-matplotlib==3.11.2   # optional, for --plot / --save only
-pytest==9.2.0        # test suite
-```
+Exact versions are pinned in one place, `uv.lock`. `requirements.txt` (runtime)
+and `requirements-dev.txt` (runtime plus matplotlib and pytest) are exports of
+that lockfile for use with pip, including the transitive dependencies:
 
 ```
 pip install -r requirements.txt        # run the calculator
 pip install -r requirements-dev.txt    # ...plus plots and tests
+uv sync                                # the same environment, with uv
 ```
+
+The two requirements files are generated, not edited: after changing a
+dependency run `uv lock` and the two `uv export` commands given at the top of
+`requirements.txt`. A test fails if either file disagrees with `uv.lock`.
 
 The package metadata itself only requires `numpy>=2.0` and `pint>=0.24`;
 matplotlib comes with the `plot` extra (`pip install "arraycalculator[plot]"`).
-`uv.lock` records a full resolved environment for `uv sync`.
 
 
 
@@ -155,9 +150,9 @@ were the layout before the package existed).
 
 ArrayCalculator/
 ├── pyproject.toml
-├── requirements.txt           (runtime pins)
-├── requirements-dev.txt       (+ matplotlib, pytest)
-├── uv.lock
+├── uv.lock                    (the pinned versions)
+├── requirements.txt           (export of uv.lock: runtime)
+├── requirements-dev.txt       (export of uv.lock: + matplotlib, pytest)
 ├── README.md
 ├── LICENSE
 ├── .gitignore
@@ -297,8 +292,9 @@ geometry CSV defines the array; passing `-N`, `-d`, `--scan`, `-f`, `-u` or
 `--norm` to it is an error.
 
 Inputs are checked up front: `-N` must be between 2 and 50,000, `-d` and `-f`
-positive, `--scan` within 0..180, `-sll` positive, `-nbar` at least 1 (and at
-most `(N+1)//2` for Villeneuve), `-beta` non-negative, and the Woodward-Lawson
+positive, `--scan` within 0..180, `-sll` positive and at most 500 dB, `-nbar`
+between 1 and 25,000 (and at most `(N+1)//2` for Villeneuve), `-beta` between
+0 and 1000, and the Woodward-Lawson
 `--sector` positive with a non-negative `--floor`; `nan` and `inf` are refused
 everywhere. The directory of a `--csv` or `--save` path must exist,
 `--show-elements` and `--plot-style` need `--plot` or `--save`, and plotting
@@ -381,7 +377,7 @@ python -m arraycalculator help --json           # everything, machine-readable
 ```
 
 `help --json` prints one JSON object: `version`, `max_elements`, `tapers`,
-`taper_only_options`, and under `subcommands` each subcommand's `summary`,
+`limits`, `taper_only_options`, and under `subcommands` each subcommand's `summary`,
 `returns` (the values `--variable_return` hands back, in order) and `options`
 (for each: `name`, `flags`, `type` -- `int`, `float`, `str` or `flag` --
 `required`, `default`, `choices`, `help`). It is generated from the argument
@@ -395,6 +391,21 @@ summation, so the beam stays resolved (a 50,000-element array has a 0.002
 degree beam). An unequally spaced geometry given to `evaluate` has no such
 shortcut; several thousand elements take tens of seconds, and beyond that the
 figures come with the warning above.
+
+**`--verbose` and unlikely inputs.** Some inputs are legal but probably not
+what was meant, and `--verbose` says so with a `[!] Warning:` line: an
+aperture under one wavelength (`N x d < 1`, usually `-d` given in the wrong
+units) that leaves no half-power beam, a Woodward-Lawson `--sector` wider than
+180 degrees, or a `--floor` of 1 or more. Without `--verbose` the run is
+unchanged and these lines are not printed.
+
+**Upper limits.** `-sll` 500 dB, `-nbar` 25,000 and `-beta` 1000 are far
+beyond what a physical array uses; they are there so that no input can
+overflow or run for minutes, and every method has been run at them. Two
+things to know at the extremes: sidelobes designed below about -240 dB are
+under the floor of the pattern measurement, so the achieved level prints as
+`Peak sidelobe = none`; and a Kaiser taper with a very large `-beta` leaves
+only the few centre elements excited (the rest underflow to zero).
 
 **Units.** Wavelength and physical spacing are printed in the `-u` unit and
 use the exact speed of light, `C_LIGHT = 299 792 458 m/s` (defined once in
@@ -1417,8 +1428,10 @@ pipeline that turns excitations into a pattern, figures of merit, and output.
   signal that the figures no longer describe a single beam.
 * **Woodward-Lawson defaults** (sector, floor, the in-sector ripple vs. N
   tradeoff) are reasonable but not yet tuned against worked teaching examples.
-* Dolph-Tschebyscheff, Taylor, Villeneuve and Woodward-Lawson still carry their
-  own driver methods; the ten closed-form tapers share `ArrayCommon.taper_driver`.
+* Every amplitude-taper method (the ten closed-form tapers, Dolph-Tschebyscheff,
+  Taylor and Villeneuve) runs through one shared driver,
+  `ArrayCommon.taper_driver`. Woodward-Lawson keeps its own: its excitation is
+  complex and it reports phases rather than a beamwidth.
 
 ## References
 

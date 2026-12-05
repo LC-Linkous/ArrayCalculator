@@ -17,7 +17,7 @@
 from math import log10, sqrt, pi, radians, degrees
 import numpy as np
 
-from .array_common import ArrayCommon
+from .array_common import ArrayCommon, MAX_NBAR, MAX_SIDELOBE_DB
 
 
 class TaylorArray(ArrayCommon):
@@ -35,6 +35,33 @@ class TaylorArray(ArrayCommon):
             return sigma * sqrt(A ** 2 + (n - 0.5) ** 2)
         return float(n)
 
+    def coefficients(self, sll_db, nbar):
+        # F_1 .. F_{nbar-1}: the Taylor pattern at its integer sample points.
+        R = self.voltage_ratio(sll_db)
+        A = np.arccosh(R) / pi
+        sigma = nbar / sqrt(A ** 2 + (nbar - 0.5) ** 2)
+        # Coefficients of the Taylor pattern at its integer sample points,
+        #   F_m = [(nbar-1)!]^2 / ((nbar-1+m)! (nbar-1-m)!)
+        #         * prod_{n=1}^{nbar-1} (1 - m^2 / z_n^2),   m = 1 .. nbar-1,
+        # with z_n the dilated zeros. The factorial ratio and the product
+        # are each astronomically large or small for big nbar (the plain
+        # products overflowed to NaN near nbar = 2000 and the nested Python
+        # loops took minutes), so both are accumulated as logarithms, with
+        # the sign of the product tracked separately, a block of m at a time.
+        m = np.arange(1, nbar)
+        z2 = sigma ** 2 * (A ** 2 + (m - 0.5) ** 2)          # z_n^2, n = 1..nbar-1
+        log_fact = np.concatenate(([0.0], np.cumsum(np.log(np.arange(1, 2 * nbar)))))
+        log_ratio = 2.0 * log_fact[nbar - 1] - log_fact[nbar - 1 + m] - log_fact[nbar - 1 - m]
+        Fm = np.empty(nbar - 1)
+        block = max(1, (1 << 22) // max(nbar - 1, 1))
+        for i in range(0, nbar - 1, block):
+            terms = 1.0 - (m[i:i + block, None] ** 2.0) / z2[None, :]
+            sign = np.prod(np.sign(terms), axis=1)
+            with np.errstate(divide="ignore"):
+                log_mag = np.sum(np.log(np.abs(terms)), axis=1)
+            Fm[i:i + block] = sign * np.exp(log_ratio[i:i + block] + log_mag)
+        return Fm
+
     def amplitudes(self, N, sll_db, nbar):
         # Taylor line-source aperture distribution sampled at the N element
         # positions. The distribution is
@@ -44,27 +71,29 @@ class TaylorArray(ArrayCommon):
         # place the near-in sidelobes at the design level with decaying tails.
         if N < 2 or sll_db <= 0 or nbar < 1:
             raise ValueError("Taylor needs N >= 2, a positive SLL and nbar >= 1")
+        if nbar > MAX_NBAR or sll_db > MAX_SIDELOBE_DB:
+            raise ValueError("Taylor needs nbar <= %d and SLL <= %g dB"
+                             % (MAX_NBAR, MAX_SIDELOBE_DB))
         R = self.voltage_ratio(sll_db)
         A = np.arccosh(R) / pi
         sigma = nbar / sqrt(A ** 2 + (nbar - 0.5) ** 2)
 
-        Fm = []
-        for m in range(1, nbar):
-            num = 1.0
-            for n in range(1, nbar):
-                num *= (1.0 - (m ** 2) / (self._zero(n, nbar, A, sigma) ** 2))
-            den = 1.0
-            for n in range(1, nbar):
-                if n != m:
-                    den *= (1.0 - (m ** 2) / (n ** 2))
-            Fm.append(((-1) ** (m + 1)) * 0.5 * num / den)
-        Fm = np.array(Fm)
+        Fm = self.coefficients(sll_db, nbar)
+        m = np.arange(1, nbar)
 
+        # Element excitations: a_n = 1 + 2 sum_m F_m cos(2 pi m p_n), with
+        # p_n = (n - (N-1)/2) / N.
         n_idx = np.arange(N) - (N - 1) / 2.0
-        p = n_idx / N
-        amps = np.ones(N)
-        for m in range(1, nbar):
-            amps += 2.0 * Fm[m - 1] * np.cos(2.0 * pi * m * p)
+        if N * (nbar - 1) <= 2_000_000:
+            amps = 1.0 + 2.0 * (np.cos(2.0 * pi * np.outer(n_idx / N, m)) @ Fm) \
+                if nbar > 1 else np.ones(N)
+        else:
+            # The same sum as one length-N FFT: exp(j 2 pi m p_n) =
+            # exp(j 2 pi m n / N) exp(-j pi m (N-1) / N); terms with m >= N
+            # alias onto m mod N.
+            coeff = np.zeros(N, dtype=complex)
+            np.add.at(coeff, m % N, Fm * np.exp(-1j * pi * m * (N - 1) / N))
+            amps = 1.0 + 2.0 * np.real(np.fft.ifft(coeff) * N)
         return np.abs(amps), R, sigma
 
     @staticmethod
@@ -118,41 +147,15 @@ class TaylorArray(ArrayCommon):
         N = self.args.elements
         sll_db = self.args.sidelobe_level
         nbar = self.args.nbar
-        d_over_lambda = self.args.spacing
-
         amps, R, sigma = self.amplitudes(N, sll_db, nbar)
-        amps_norm = self.normalize(amps)  # Taylor conventionally center-normalized (the default)
 
-        hpbw_rad = self.hpbw(N, amps)
-        D0 = self.directivity(N, d_over_lambda, amps)
-        D0_db = 10.0 * log10(D0)
-        sll_achieved = self.peak_sidelobe_db(amps)
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            self.value_print("Sidelobe level", sll_db, "dB")
-            self.value_print("nbar", nbar)
-            if self.args.verbose:
-                self.value_print("R (voltage ratio)", R)
-                self.value_print("sigma", sigma)
-                self.list_print("Amplitudes (raw)", amps)
-            self.list_print("Amplitudes (normalized)", amps_norm)
-            self.report_spacing(d_over_lambda)
-            self.print_hpbw(hpbw_rad)
-            self.print_sidelobe(sll_achieved)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-            self.warn_grating_lobes(amps)
-        self.check_design_level(N, sll_db, nbar, amps)
-
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm,
-                              title="Taylor Array (N=%d, %g dB, nbar=%d)" % (N, sll_db, nbar),
-                              sll_db=sll_db)
-
-        if self.args.variable_return:
-            # Achieved peak sidelobe (at this spacing and scan) and the
-            # dilation factor sigma follow the three common values.
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db, sll_achieved, float(sigma)
+        design = [("Sidelobe level", sll_db, "dB"), ("nbar", nbar)]
+        if self.args.verbose:
+            design += [("R (voltage ratio)", R), ("sigma", sigma)]
+        # Returns (amplitudes, hpbw_deg, directivity_dB, achieved peak
+        # sidelobe, sigma); see ArrayCommon.taper_driver.
+        return self.taper_driver(
+            amps, "Taylor Array (N=%d, %g dB, nbar=%d)" % (N, sll_db, nbar),
+            design=design, show_raw=self.args.verbose, plot_sll=sll_db,
+            checks=[lambda: self.check_design_level(N, sll_db, nbar, amps)],
+            extra_returns=(float(sigma),))

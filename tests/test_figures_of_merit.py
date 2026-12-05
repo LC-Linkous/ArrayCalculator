@@ -262,3 +262,48 @@ def test_n_points_reaches_every_figure(monkeypatch):
     fine = e.evaluate(pos)
     assert coarse["hpbw_deg"] == pytest.approx(fine["hpbw_deg"], rel=5e-3)
     assert coarse["hpbw_deg"] != fine["hpbw_deg"]
+
+
+# ----------------------------------------------------------------------
+# Rounding noise is not a sidelobe
+# ----------------------------------------------------------------------
+def test_one_ulp_wobble_on_the_main_beam_is_not_a_lobe():
+    # a beam that falls monotonically to both ends, with a rounding-size
+    # rise planted where it flattens out
+    theta = np.linspace(0.0, 180.0, 2001)
+    af = 0.6 + 0.4 * np.sin(np.radians(theta)) ** 2
+    af[5] += 3e-16
+    af[-9] += 3e-16
+    assert ArrayCommon.peak_sidelobe(theta, ArrayCommon.to_db(af)) == float("-inf")
+
+
+def test_a_real_lobe_is_still_found_next_to_noise():
+    theta = np.linspace(0.0, 180.0, 4001)
+    u = np.cos(np.radians(theta))
+    af = np.abs(np.sinc(4 * u))                       # nulls and sidelobes
+    af[2000 - 30] += 2e-16                            # noise on the main beam
+    sll = ArrayCommon.peak_sidelobe(theta, ArrayCommon.to_db(af))
+    assert sll == pytest.approx(-13.26, abs=0.02)
+
+
+@pytest.mark.parametrize("argv", [
+    ["blackman_array", "-N", "3"],                    # used to print -4.62 dB
+    ["kaiser_array", "-N", "3", "-beta", "9"],        # -0.03 dB + grating-lobe warning
+    ["uniform_array", "-N", "8", "-d", "1e-9"],       # 0.00 dB + grating-lobe warning
+    ["uniform_array", "-N", "8", "-d", "1e-6"],
+])
+def test_patterns_with_no_lobe_report_none(argv, capsys):
+    # Each of these falls (or stays flat) monotonically from the peak to
+    # 0 and 180 deg. The end of the main beam was being read as a sidelobe.
+    from arraycalculator.array_calculator import ArrayCalculator
+    shell = ArrayCalculator(argv)
+    shell.main(shell.getArgs())
+    out = capsys.readouterr().out
+    assert "[*] Peak sidelobe = none" in out
+    assert "grating lobe" not in out
+    shell = ArrayCalculator(argv + ["--variable_return"])
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        shell.main(shell.getArgs())
+    assert shell.getCalcedParams()[3] == float("-inf")

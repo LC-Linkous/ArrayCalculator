@@ -97,47 +97,23 @@ class DolphTschebyscheff(ArrayCommon):
     def dolph_tschebyscheff_calculator(self):
         N = self.args.elements
         sll_db = self.args.sidelobe_level
-        d_over_lambda = self.args.spacing
-
         amps, R, z0 = self.amplitudes(N, sll_db)
 
-        amps_norm = self.normalize(amps)
-
-        # Reported directivity always comes from the pattern integral, so it
-        # is exact for any spacing or scan angle and does not jump when -d
-        # moves off 0.5. The Balanis closed form (directivity() above) is an
-        # approximation for d = lambda/2 broadside; it is printed there too,
-        # labelled, and left out everywhere else.
-        hpbw_rad = self.hpbw_rad(amps)
-        D0 = self.directivity_integral(amps, d_over_lambda=d_over_lambda)
-        D0_db = 10.0 * log10(D0)
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            self.value_print("Sidelobe level", sll_db, "dB")
-            if self.args.verbose:
-                self.value_print("R (voltage ratio)", R)
-                self.value_print("z0", z0)
-                self.list_print("Amplitudes (raw)", amps)
-            self.list_print("Amplitudes (%s-normalized)" % self.args.norm, amps_norm)
-            self.report_spacing(d_over_lambda)
-            self.print_hpbw(hpbw_rad)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-            if self.closed_form_valid():
-                self.value_print("Directivity (closed-form approx.)",
-                                 10.0 * log10(self.directivity(N, R)), "dB")
-            self.warn_grating_lobes(amps)
-
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm,
-                              title="Dolph-Tschebyscheff (N=%d, %g dB)" % (N, sll_db),
-                              sll_db=sll_db)
-
-        if self.args.variable_return:
-            # Same first three values as every other synthesis method
-            # (amplitudes, HPBW in degrees, directivity in dB), then the
-            # Dolph-specific design values.
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db, R, z0
+        design = [("Sidelobe level", sll_db, "dB")]
+        if self.args.verbose:
+            design += [("R (voltage ratio)", R), ("z0", z0)]
+        # The reported directivity is the exact pattern integral (see
+        # ArrayCommon.taper_driver), valid at any spacing or scan angle. The
+        # Balanis closed form (directivity() above) only applies at
+        # d = lambda/2 broadside; there it is printed alongside, labelled.
+        reference = []
+        if self.closed_form_valid():
+            reference = [("Directivity (closed-form approx.)",
+                          10.0 * log10(self.directivity(N, R)), "dB")]
+        # Dolph designs every sidelobe to the same level, so no achieved
+        # sidelobe is reported; R and z0 are returned instead.
+        return self.taper_driver(
+            amps, "Dolph-Tschebyscheff (N=%d, %g dB)" % (N, sll_db),
+            design=design, reference=reference, show_raw=self.args.verbose,
+            sidelobe=False, norm_label="%s-normalized" % self.args.norm,
+            plot_sll=sll_db, extra_returns=(R, z0))

@@ -1,4 +1,17 @@
-# Runtime dependencies, pinned to the versions the test suite was run on.
-# (The package metadata in pyproject.toml allows numpy>=2.0, pint>=0.24.)
-numpy==2.5.4
+# Runtime dependencies at the exact versions recorded in uv.lock.
+#
+# GENERATED from uv.lock -- do not edit by hand. uv.lock is the one place
+# versions are pinned; to change one, edit pyproject.toml if needed, then:
+#
+#   uv lock
+#   uv export --no-dev --no-hashes --no-emit-project --no-annotate --no-header -o requirements.txt
+#   uv export --extra plot --no-hashes --no-emit-project --no-annotate --no-header -o requirements-dev.txt
+#
+# and put these comment blocks back at the top. tests/test_package.py fails
+# if either file disagrees with uv.lock.
+flexcache==0.3
+flexparser==0.4
+numpy==2.5.5
 pint==0.26.2
+platformdirs==4.14.9
+typing-extensions==4.16.0

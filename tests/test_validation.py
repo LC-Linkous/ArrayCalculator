@@ -194,3 +194,98 @@ def test_plot_pattern_without_matplotlib_raises(monkeypatch):
     u = UniformArray(make_args(elements=8))
     with pytest.raises(ImportError, match="plotting needs matplotlib"):
         u.plot_pattern(u.amplitudes(8))
+
+
+# ----------------------------------------------------------------------
+# Warnings reach a --variable_return caller
+# ----------------------------------------------------------------------
+GRATING = [
+    ["uniform_array", "-N", "8", "-d", "1.0"],
+    ["binomial_array", "-N", "8", "-d", "1.0"],
+    ["hann_array", "-N", "16", "-d", "0.9", "--scan", "20"],
+    ["kaiser_array", "-N", "16", "-d", "1.0"],
+    ["windowed_array", "--taper", "hamming", "-N", "16", "-d", "1.0"],
+    ["dolph_tschebyscheff", "-N", "10", "-sll", "26", "-d", "1.0"],
+    ["taylor_array", "-N", "20", "-sll", "30", "-d", "1.0"],
+    ["villeneuve_array", "-N", "20", "-sll", "30", "-d", "1.0"],
+]
+
+
+@pytest.mark.parametrize("argv", GRATING)
+def test_grating_lobe_warning_is_raised_with_variable_return(argv, capsys):
+    # The warning call sat inside each driver's "print the results" block,
+    # so a --variable_return caller never heard about a grating lobe.
+    from arraycalculator.array_common import ArrayWarning
+    shell = ArrayCalculator(argv + ["--variable_return"])
+    with pytest.warns(ArrayWarning, match="grating lobe present"):
+        shell.main(shell.getArgs())
+    assert capsys.readouterr().out == ""            # stdout stays clean
+    # and a normal run still prints it, once
+    shell = ArrayCalculator(argv)
+    shell.main(shell.getArgs())
+    assert capsys.readouterr().out.count("[!] Warning: grating lobe present") == 1
+
+
+def test_evaluate_grating_lobe_warning_with_variable_return(tmp_path, capsys):
+    from arraycalculator.array_common import ArrayWarning
+    g = tmp_path / "g.csv"
+    g.write_text("position_lambda\n" + "".join("%d\n" % i for i in range(8)))
+    shell = ArrayCalculator(["evaluate", "-g", str(g), "--variable_return"])
+    with pytest.warns(ArrayWarning, match="grating lobe present"):
+        shell.main(shell.getArgs())
+    assert capsys.readouterr().out == ""
+
+
+def test_single_element_note_is_raised_with_variable_return(capsys):
+    from arraycalculator.array_common import ArrayWarning
+    shell = ArrayCalculator(["bartlett_array", "-N", "3", "--variable_return"])
+    with pytest.warns(ArrayWarning, match="only one element is excited"):
+        shell.main(shell.getArgs())
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("argv", [
+    ["uniform_array", "-N", "8"], ["hann_array", "-N", "16", "--scan", "60"],
+    ["dolph_tschebyscheff", "-N", "10", "-sll", "26"],
+    ["taylor_array", "-N", "20", "-sll", "30"],
+    ["villeneuve_array", "-N", "20", "-sll", "30"],
+    ["evaluate", "-g", "example_data/geometry.csv"],
+])
+def test_clean_designs_raise_nothing(argv):
+    import warnings
+    shell = ArrayCalculator(argv + ["--variable_return"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        shell.main(shell.getArgs())
+
+
+# ----------------------------------------------------------------------
+# --verbose explains inputs that are accepted but probably not intended
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("argv,needle", [
+    (["uniform_array", "-N", "8", "-d", "1e-9"], "aperture is only 8e-09 wavelengths long"),
+    (["hann_array", "-N", "8", "-d", "0.05"], "aperture is only 0.4 wavelengths long"),
+    (["dolph_tschebyscheff", "-N", "4", "-sll", "20", "-d", "0.01"], "aperture is only 0.04 wavelengths"),
+    (["woodward_lawson_array", "-N", "16", "--sector", "500"], "--sector 500 deg is wider than the whole"),
+    (["woodward_lawson_array", "-N", "16", "--floor", "5"], "--floor 5 is at or above the shaped beam"),
+])
+def test_verbose_warns_about_unlikely_inputs(argv, needle, capsys):
+    shell = ArrayCalculator(argv + ["--verbose"])
+    shell.main(shell.getArgs())
+    out = capsys.readouterr().out
+    assert "[!] Warning: " in out and needle in out
+    # only with --verbose
+    shell = ArrayCalculator(argv)
+    shell.main(shell.getArgs())
+    assert needle not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [
+    ["uniform_array", "-N", "8"], ["hann_array", "-N", "8", "-d", "0.25"],
+    ["woodward_lawson_array", "-N", "16", "--sector", "180", "--floor", "0.99"],
+    ["bartlett_array", "-N", "3"],          # no beamwidth, but not because of -d
+])
+def test_verbose_stays_quiet_for_ordinary_inputs(argv, capsys):
+    shell = ArrayCalculator(argv + ["--verbose"])
+    shell.main(shell.getArgs())
+    assert "[!] Warning" not in capsys.readouterr().out

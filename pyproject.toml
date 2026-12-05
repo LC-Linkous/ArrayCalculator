@@ -58,3 +58,7 @@ packages = ["src/arraycalculator"]
 # from a plain checkout, without installing it first.
 pythonpath = ["src"]
 testpaths = ["tests"]
+# Many tests deliberately build arrays with grating lobes; the ArrayWarning
+# those raise is expected and would otherwise fill the summary. Tests that
+# are about the warnings assert on them with pytest.warns.
+filterwarnings = ["ignore::arraycalculator.array_common.ArrayWarning"]

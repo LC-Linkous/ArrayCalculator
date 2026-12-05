@@ -200,6 +200,10 @@ class ArrayEvaluator(ArrayCommon):
                       "3 dB of the main beam).")
             self.value_print("Directivity", res["directivity"])
             self.value_print("Directivity", res["directivity_db"], "dB")
+        elif res["peak_sidelobe_db"] > -3.0:
+            # --variable_return: same warning, raised instead of printed.
+            self.warn("grating lobe present (a second lobe within 3 dB of "
+                      "the main beam).")
 
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps, positions=positions,

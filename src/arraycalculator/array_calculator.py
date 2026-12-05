@@ -34,7 +34,7 @@ from .villeneuve_array import VilleneuveArray
 from .woodward_lawson_array import WoodwardLawsonArray
 from .array_evaluator import ArrayEvaluator
 from .windowed_array import WindowedArray, TAPERS, TAPER_OPTIONS
-from .array_common import MAX_ELEMENTS
+from .array_common import MAX_ELEMENTS, MAX_SIDELOBE_DB, MAX_NBAR, MAX_BETA
 
 
 # Arrays whose only inputs are the common ones (N, spacing, freq, plotting,
@@ -201,8 +201,12 @@ def _validate(parser, args):
     if hasattr(args, 'sidelobe_level'):
         need(args.sidelobe_level > 0,
              "-sll must be a positive dB value, e.g. 26 (got %g)" % args.sidelobe_level)
+        need(args.sidelobe_level <= MAX_SIDELOBE_DB,
+             "-sll must be at most %g dB (got %g)" % (MAX_SIDELOBE_DB, args.sidelobe_level))
     if hasattr(args, 'nbar'):
         need(args.nbar >= 1, "-nbar must be >= 1 (got %d)" % args.nbar)
+        need(args.nbar <= MAX_NBAR,
+             "-nbar must be at most %d (got %d)" % (MAX_NBAR, args.nbar))
     if name == 'villeneuve_array':
         nmax = (N + 1) // 2
         need(args.nbar <= nmax,
@@ -223,6 +227,8 @@ def _validate(parser, args):
             args.window_def = 'aperture'
     if name == 'kaiser_array' or (name == 'windowed_array' and args.taper == 'kaiser'):
         need(args.beta >= 0, "-beta must be >= 0 (got %g)" % args.beta)
+        need(args.beta <= MAX_BETA,
+             "-beta must be at most %g (got %g)" % (MAX_BETA, args.beta))
     if name == 'woodward_lawson_array':
         need(args.sector > 0, "--sector must be > 0 deg (got %g)" % args.sector)
         need(args.floor >= 0, "--floor must be >= 0 (got %g)" % args.floor)
@@ -263,7 +269,8 @@ class ArrayCalculator:
         dt = subparsers.add_parser('dolph_tschebyscheff', add_help=False)
         _add_common_args(dt)
         dt.add_argument('-sll', '--sidelobe_level', type=float, required=True,
-                        help='Desired sidelobe level in dB (e.g. 26, 30)')
+                        help='Desired sidelobe level in dB (e.g. 26, 30; at most %g)'
+                             % MAX_SIDELOBE_DB)
         # Dolph conventionally reports edge-normalized coefficients; override
         # the common default (center) for this subcommand only.
         dt.set_defaults(norm='edge')
@@ -272,26 +279,28 @@ class ArrayCalculator:
         ta = subparsers.add_parser('taylor_array', add_help=False)
         _add_common_args(ta)
         ta.add_argument('-sll', '--sidelobe_level', type=float, required=True,
-                        help='Desired (near-in) sidelobe level in dB (e.g. 25, 30)')
+                        help='Desired (near-in) sidelobe level in dB (e.g. 25, 30; '
+                             'at most %g)' % MAX_SIDELOBE_DB)
         ta.add_argument('-nbar', '--nbar', type=int, required=False, default=5,
                         help='Number of near-in sidelobes held near the design level '
-                             '(default 5)')
+                             '(default 5; 1 to %d)' % MAX_NBAR)
 
         # VILLENEUVE ARRAY (discrete Taylor; adds -sll and -nbar)
         vl = subparsers.add_parser('villeneuve_array', add_help=False)
         _add_common_args(vl)
         vl.add_argument('-sll', '--sidelobe_level', type=float, required=True,
-                        help='Desired (near-in) sidelobe level in dB')
+                        help='Desired (near-in) sidelobe level in dB (at most %g)'
+                             % MAX_SIDELOBE_DB)
         vl.add_argument('-nbar', '--nbar', type=int, required=False, default=5,
                         help='Number of near-in sidelobes held near the design level '
-                             '(default 5)')
+                             '(default 5; 1 to (N+1)//2)')
 
         # KAISER ARRAY (parametric taper; adds -beta)
         ka = subparsers.add_parser('kaiser_array', add_help=False)
         _add_common_args(ka)
         ka.add_argument('-beta', '--beta', type=float, required=False, default=6.0,
                         help='Kaiser shape parameter (larger = lower sidelobes, '
-                             'wider beam; default 6.0)')
+                             'wider beam; default 6.0; 0 to %g)' % MAX_BETA)
 
         # WINDOWED ARRAY (any closed-form taper, chosen by name)
         wa = subparsers.add_parser('windowed_array', add_help=False)
@@ -303,7 +312,7 @@ class ArrayCalculator:
         # cannot use it is caught in _validate.
         wa.add_argument('-beta', '--beta', type=float, required=False, default=None,
                         help='Kaiser shape parameter (--taper kaiser only; '
-                             'default 6.0)')
+                             'default 6.0; 0 to %g)' % MAX_BETA)
         wa.add_argument('--window-def', dest='window_def', type=str,
                         choices=['aperture', 'symmetric'], default=None,
                         help='Taper sampling (--taper hann / hamming / blackman '
@@ -422,7 +431,7 @@ class ArrayCalculator:
                     "flags": list(act.option_strings),      # [] = positional
                     "type": kind,
                     "required": bool(act.required),
-                    "default": None if act.default is argparse.SUPPRESS else act.default,
+                    "default": self._effective_default(act),
                     "choices": list(act.choices) if act.choices else None,
                     "help": act.help,
                 })
@@ -434,11 +443,27 @@ class ArrayCalculator:
             "version": __version__,
             "usage": "arraycalculator <subcommand> [options]",
             "max_elements": MAX_ELEMENTS,
+            "limits": {"-N": [2, MAX_ELEMENTS], "-sll": [0, MAX_SIDELOBE_DB],
+                       "-nbar": [1, MAX_NBAR], "-beta": [0, MAX_BETA],
+                       "--scan": [0, 180]},
             "tapers": list(TAPERS),
             "taper_only_options": {flag: list(TAPER_OPTIONS[attr]) for attr, flag
                                    in (("beta", "-beta"), ("window_def", "--window-def"))},
             "subcommands": subcommands,
         }
+
+    # Options whose parser default is None only so that validation can tell
+    # "not given" from "given"; the value actually used is filled in later.
+    _FILLED_IN_DEFAULTS = {"plot_style": "both", "beta": 6.0, "window_def": "aperture"}
+
+    @classmethod
+    def _effective_default(cls, act):
+        # The value an option really takes when it is left out.
+        if act.default is argparse.SUPPRESS:
+            return None
+        if act.default is None and not act.required:
+            return cls._FILLED_IN_DEFAULTS.get(act.dest)
+        return act.default
 
     @staticmethod
     def _returns_text(returns):

@@ -144,6 +144,17 @@ class WoodwardLawsonArray(ArrayCommon):
         if not self.args.variable_return:
             self.value_print("N", N)
             print("[*] Target shape =", shape)
+            if self.args.verbose:
+                # Accepted but probably not what was meant.
+                sector = getattr(self.args, "sector", 30.0)
+                floor = getattr(self.args, "floor", 0.0)
+                if sector > 180.0:
+                    print("[!] Warning: --sector %g deg is wider than the whole "
+                          "0..180 deg pattern; it acts as 180." % sector)
+                if floor >= 1.0:
+                    print("[!] Warning: --floor %g is at or above the shaped "
+                          "beam's own level (1.0), so the pattern outside the "
+                          "sector is no lower than inside it." % floor)
             self.list_print("Amplitudes (normalized)", amps_norm)
             self.list_print("Excitation phase (deg)", phase_deg)
             self.report_spacing(d_over_lambda)

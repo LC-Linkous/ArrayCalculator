@@ -168,3 +168,86 @@ def test_taylor_returned_sidelobe_shows_a_missed_design():
         sll = _run(["taylor_array", "-N", "20", "-sll", "40", "-nbar", "2",
                     "--variable_return"])[3]
     assert sll == pytest.approx(-28.07, abs=0.05)
+
+
+# ----------------------------------------------------------------------
+# Dolph-Tschebyscheff, Taylor and Villeneuve use the same driver
+# ----------------------------------------------------------------------
+from arraycalculator.dolph_tschebyscheff import DolphTschebyscheff   # noqa: E402
+from arraycalculator.taylor_array import TaylorArray                 # noqa: E402
+from arraycalculator.villeneuve_array import VilleneuveArray         # noqa: E402
+
+PARAMETRIC = {
+    "dolph_tschebyscheff": (DolphTschebyscheff, ["-sll", "26"]),
+    "taylor_array": (TaylorArray, ["-sll", "30"]),
+    "villeneuve_array": (VilleneuveArray, ["-sll", "30"]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(PARAMETRIC))
+def test_parametric_methods_go_through_the_shared_driver(name, monkeypatch):
+    seen = []
+    real = ArrayCommon.taper_driver
+
+    def spy(self, amps, title, **kw):
+        seen.append(type(self).__name__)
+        return real(self, amps, title, **kw)
+    monkeypatch.setattr(ArrayCommon, "taper_driver", spy)
+    _run([name, "-N", "12", "--variable_return"] + PARAMETRIC[name][1])
+    assert seen == [PARAMETRIC[name][0].__name__]
+
+
+@pytest.mark.parametrize("name", sorted(PARAMETRIC))
+@pytest.mark.parametrize("extra", [[], ["-d", "0.7", "--scan", "55"]])
+def test_parametric_figures_come_from_the_array_factor(name, extra, monkeypatch):
+    cls, opts = PARAMETRIC[name]
+    # DolphTschebyscheff.directivity() is the Balanis closed form; none of
+    # these may leak into the reported figures.
+    monkeypatch.setattr(cls, "directivity", lambda self, *a, **k: 999.0)
+    if hasattr(cls, "hpbw"):
+        monkeypatch.setattr(cls, "hpbw", lambda self, *a, **k: 999.0)
+    out = _run([name, "-N", "12", "--variable_return"] + opts + extra)
+    args = ArrayCalculator([name, "-N", "12"] + opts + extra).getArgs()
+    obj = cls(args)
+    raw = obj.amplitudes(12, args.sidelobe_level, *([args.nbar] if hasattr(args, "nbar") else []))[0]
+    assert out[1] == pytest.approx(obj.hpbw_deg(raw), rel=1e-12)
+    assert out[2] == pytest.approx(
+        10 * np.log10(obj.directivity_integral(raw, d_over_lambda=args.spacing)), rel=1e-12)
+
+
+def test_return_shapes_of_the_parametric_methods():
+    dolph = _run(["dolph_tschebyscheff", "-N", "10", "-sll", "26", "--variable_return"])
+    assert len(dolph) == 5                                  # amps, hpbw, D, R, z0
+    assert dolph[3] == pytest.approx(10 ** (26 / 20)) and dolph[4] > 1.0
+    for name in ("taylor_array", "villeneuve_array"):
+        out = _run([name, "-N", "20", "-sll", "30", "--variable_return"])
+        assert len(out) == 5                                # amps, hpbw, D, sll, sigma
+        assert out[3] == pytest.approx(-30.0, abs=0.3) and type(out[4]) is float
+
+
+def test_dolph_amplitude_line_names_the_normalisation(capsys):
+    _run(["dolph_tschebyscheff", "-N", "10", "-sll", "26"])
+    assert "[*] Amplitudes (edge-normalized) = " in capsys.readouterr().out
+    _run(["dolph_tschebyscheff", "-N", "10", "-sll", "26", "--norm", "center"])
+    assert "[*] Amplitudes (center-normalized) = " in capsys.readouterr().out
+
+
+def test_taylor_design_check_runs_through_the_driver_on_both_paths(capsys):
+    from arraycalculator.array_common import ArrayWarning
+    argv = ["taylor_array", "-N", "20", "-sll", "40", "-nbar", "2"]
+    _run(argv)
+    assert "short of the -40 dB design level" in capsys.readouterr().out
+    with pytest.warns(ArrayWarning, match="short of the -40 dB design level"):
+        _run(argv + ["--variable_return"])
+
+
+def test_plot_marks_the_design_sidelobe_level(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ArrayCommon, "plot_pattern",
+                        lambda self, amps, **kw: calls.append(kw))
+    _run(["dolph_tschebyscheff", "-N", "10", "-sll", "26", "--plot"])
+    _run(["taylor_array", "-N", "20", "-sll", "30", "--plot"])
+    _run(["hann_array", "-N", "16", "--plot"])
+    assert [c["sll_db"] for c in calls] == [26.0, 30.0, None]
+    assert calls[0]["title"] == "Dolph-Tschebyscheff (N=10, 26 dB)"
+    assert calls[1]["title"] == "Taylor Array (N=20, 30 dB, nbar=5)"

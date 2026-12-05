@@ -111,40 +111,14 @@ class VilleneuveArray(ArrayCommon):
         N = self.args.elements
         sll_db = self.args.sidelobe_level
         nbar = self.args.nbar
-        d_over_lambda = self.args.spacing
-
         amps, R, sigma = self.amplitudes(N, sll_db, nbar)
-        amps_norm = self.normalize(amps)
 
-        hpbw_rad = self.hpbw(N, amps)
-        D0 = self.directivity(N, d_over_lambda, amps)
-        D0_db = 10.0 * log10(D0)
-        sll_achieved = self.peak_sidelobe_db(amps)
-
-        if not self.args.variable_return:
-            self.value_print("N", N)
-            self.value_print("Sidelobe level", sll_db, "dB")
-            self.value_print("nbar", nbar)
-            if self.args.verbose:
-                self.value_print("R (voltage ratio)", R)
-                self.value_print("sigma", sigma)
-                self.list_print("Amplitudes (raw)", amps)
-            self.list_print("Amplitudes (normalized)", amps_norm)
-            self.report_spacing(d_over_lambda)
-            self.print_hpbw(hpbw_rad)
-            self.print_sidelobe(sll_achieved)
-            self.value_print("Directivity", D0)
-            self.value_print("Directivity", D0_db, "dB")
-            self.warn_grating_lobes(amps)
-
-        if getattr(self.args, "csv", None):
-            self.export_pattern_csv(self.args.csv, amps_norm)
-        if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm,
-                              title="Villeneuve Array (N=%d, %g dB, nbar=%d)" % (N, sll_db, nbar),
-                              sll_db=sll_db)
-
-        if self.args.variable_return:
-            # Achieved peak sidelobe (at this spacing and scan) and the
-            # dilation factor sigma follow the three common values.
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db, sll_achieved, float(sigma)
+        design = [("Sidelobe level", sll_db, "dB"), ("nbar", nbar)]
+        if self.args.verbose:
+            design += [("R (voltage ratio)", R), ("sigma", sigma)]
+        # Returns (amplitudes, hpbw_deg, directivity_dB, achieved peak
+        # sidelobe, sigma); see ArrayCommon.taper_driver.
+        return self.taper_driver(
+            amps, "Villeneuve Array (N=%d, %g dB, nbar=%d)" % (N, sll_db, nbar),
+            design=design, show_raw=self.args.verbose, plot_sll=sll_db,
+            extra_returns=(float(sigma),))

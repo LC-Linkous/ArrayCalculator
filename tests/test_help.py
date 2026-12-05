@@ -37,6 +37,8 @@ def test_json_output_is_valid_and_complete(capsys):
     assert d["program"] == "arraycalculator"
     assert d["version"] == arraycalculator.__version__
     assert d["max_elements"] == 50000
+    assert d["limits"] == {"-N": [2, 50000], "-sll": [0, 500.0], "-nbar": [1, 25000],
+                           "-beta": [0, 1000.0], "--scan": [0, 180]}
     assert d["tapers"] == list(TAPERS)
     assert d["taper_only_options"] == {"-beta": ["kaiser"],
                                        "--window-def": ["hann", "hamming", "blackman"]}
@@ -124,3 +126,31 @@ def test_help_describes_itself_to_a_program():
     with contextlib.redirect_stdout(io.StringIO()):
         shell.main(shell.getArgs())
     assert shell.getCalcedParams()["tapers"] == list(TAPERS)
+
+
+# ----------------------------------------------------------------------
+# Documented defaults are the values really used
+# ----------------------------------------------------------------------
+def test_no_default_is_reported_as_null_when_one_is_used():
+    subs = _describe()["subcommands"]
+    get = lambda sub, name: {o["name"]: o for o in subs[sub]["options"]}[name]["default"]
+    # these three were reported as null
+    assert get("uniform_array", "plot_style") == "both"
+    assert get("windowed_array", "beta") == 6.0
+    assert get("windowed_array", "window_def") == "aperture"
+
+
+@pytest.mark.parametrize("name", [n for n in SUBCOMMANDS if n != "help"])
+def test_documented_defaults_match_a_real_run(name, tmp_path):
+    # Parse the least each subcommand needs and compare every option that
+    # was left out with the default `help --json` reports for it.
+    extra = {"windowed_array": ["--taper", "kaiser"], "evaluate": ["-g", "example_data/geometry.csv"],
+             "dolph_tschebyscheff": ["-sll", "26"], "taylor_array": ["-sll", "30"],
+             "villeneuve_array": ["-sll", "30"]}.get(name, [])
+    argv = [name] + ([] if name == "evaluate" else ["-N", "16"]) + extra
+    args = ArrayCalculator(argv).getArgs()
+    given = {"elements", "taper", "geometry", "sidelobe_level"}
+    for opt in _describe()["subcommands"][name]["options"]:
+        if opt["name"] in given or opt["required"]:
+            continue
+        assert getattr(args, opt["name"]) == opt["default"], (name, opt["name"])

@@ -21,6 +21,13 @@ ureg = UnitRegistry()
 # better up to here for equally spaced arrays.
 MAX_ELEMENTS = 50_000
 
+# Upper limits on the design parameters. Each is far beyond anything a
+# physical array uses; they exist so that no input can overflow a float
+# or run for minutes. Every method has been run at these limits.
+MAX_SIDELOBE_DB = 500.0   # -sll  (Dolph-Tschebyscheff, Taylor, Villeneuve)
+MAX_NBAR = 25_000         # -nbar (Taylor; Villeneuve is also held to (N+1)//2)
+MAX_BETA = 1000.0         # -beta (Kaiser)
+
 # Angle samples (0..180 deg inclusive) in the sweep the figures of merit
 # are read from: 0.0045 deg steps.
 FOM_POINTS = 40001
@@ -501,6 +508,15 @@ class ArrayCommon:
     def print_hpbw(self, hpbw_rad):
         if hpbw_rad is None:
             print("[*] HPBW = n/a (no half-power crossing)")
+            if getattr(self.args, "verbose", False):
+                # Why there is no beamwidth, for someone who asked for detail.
+                N = getattr(self.args, "elements", None)
+                d = getattr(self.args, "spacing", None)
+                if N and d and N * d < 1.0:
+                    print("[!] Warning: the aperture is only %.3g wavelengths long "
+                          "(N x d = %d x %g), too short for the pattern to fall "
+                          "3 dB anywhere; the array is close to isotropic. Check "
+                          "-d (it is in wavelengths)." % (N * d, N, d))
         else:
             self.value_print_small("HPBW", degrees(hpbw_rad), "deg")
 
@@ -517,30 +533,42 @@ class ArrayCommon:
         # Value returned by --variable_return: degrees, or None if undefined.
         return None if hpbw_rad is None else degrees(hpbw_rad)
 
-    # --- shared driver for the closed-form tapers -----------------------
+    # --- shared driver for every amplitude taper ------------------------
     def taper_driver(self, amps, title, design=(), reference=(), show_raw=False,
-                     sidelobe=True):
-        # The run every closed-form taper performs: normalise, read HPBW and
-        # directivity off the array factor, print / export / plot / return.
-        # Uniform, binomial, triangular, Bartlett, cosine, cosine-squared,
-        # Hann, Hamming, Blackman and Kaiser each carried a copy of this;
-        # they now differ only in what they pass in:
-        #   amps      : raw amplitudes from the class's own amplitudes()
-        #   title     : plot title
-        #   design    : (name, value[, unit]) lines printed after N
-        #               (Kaiser's beta)
-        #   reference : (name, value[, unit]) lines printed after the
-        #               directivity (binomial's closed-form approximations)
-        #   show_raw  : also print the un-normalised amplitudes
-        #   sidelobe  : report the achieved peak sidelobe (printed after the
-        #               HPBW and returned as a fourth value). Off for the
-        #               binomial array, whose point is that it has none.
+                     sidelobe=True, norm_label="normalized", plot_sll=None,
+                     checks=(), extra_returns=()):
+        # The run every real-amplitude synthesis performs: normalise, read
+        # HPBW, peak sidelobe and directivity off the array factor, print /
+        # warn / export / plot / return. Thirteen classes carried a copy of
+        # this (the ten closed-form tapers, Dolph-Tschebyscheff, Taylor and
+        # Villeneuve); they now differ only in what they pass in:
+        #   amps          : raw amplitudes from the class's own amplitudes()
+        #   title         : plot title
+        #   design        : (name, value[, unit]) lines printed after N
+        #                   (sidelobe level, nbar, beta, R, z0, sigma ...)
+        #   reference     : (name, value[, unit]) lines printed after the
+        #                   directivity (closed-form approximations)
+        #   show_raw      : also print the un-normalised amplitudes
+        #   sidelobe      : report the achieved peak sidelobe (printed after
+        #                   the HPBW and returned as a fourth value)
+        #   norm_label    : wording of the amplitude line
+        #   plot_sll      : design sidelobe level to mark on the plot
+        #   checks        : callables run after the grating-lobe check, on
+        #                   every path (Taylor's design-level warning)
+        #   extra_returns : method-specific values appended to the result
+        #
+        # Returns (amplitudes, hpbw_deg, directivity_dB[, peak_sidelobe_dB]
+        # [, *extra_returns]) under --variable_return.
         #
         # HPBW and directivity deliberately come from hpbw_rad() and
         # directivity_integral() here, never from a class's own hpbw() /
         # directivity(): those take different arguments from class to
-        # class, and BinomialArray's are the textbook approximations, not
-        # the exact values.
+        # class, and BinomialArray's and DolphTschebyscheff's are the
+        # textbook approximations, not the exact values.
+        #
+        # Woodward-Lawson is not run through this: its excitation is complex
+        # (per-element phases are part of the result), it has no HPBW or
+        # sidelobe figure, and it would need a switch for nearly every line.
         amps = np.asarray(amps, dtype=float)
         N = len(amps)
         d_over_lambda = self.args.spacing
@@ -557,7 +585,7 @@ class ArrayCommon:
                 self.value_print(*line)
             if show_raw:
                 self.list_print("Amplitudes (raw)", amps)
-            self.list_print("Amplitudes (normalized)", amps_norm)
+            self.list_print("Amplitudes (%s)" % norm_label, amps_norm)
             self.report_spacing(d_over_lambda)   # wavelength + d when -f is given
             self.print_hpbw(hpbw_rad)
             if sidelobe:
@@ -566,17 +594,22 @@ class ArrayCommon:
             self.value_print("Directivity", D0_db, "dB")
             for line in reference:
                 self.value_print(*line)
-            self.warn_grating_lobes(amps)
+        # Outside the print block on purpose: a --variable_return caller
+        # must hear about a grating lobe (and any other check) too.
+        self.warn_grating_lobes(amps)
+        for check in checks:
+            check()
 
         if getattr(self.args, "csv", None):
             self.export_pattern_csv(self.args.csv, amps_norm)
         if getattr(self.args, "plot", False):
-            self.plot_pattern(amps_norm, title=title)
+            self.plot_pattern(amps_norm, title=title, sll_db=plot_sll)
 
         if self.args.variable_return:
+            result = (amps_norm, self.hpbw_out(hpbw_rad), D0_db)
             if sidelobe:
-                return amps_norm, self.hpbw_out(hpbw_rad), D0_db, sll_db
-            return amps_norm, self.hpbw_out(hpbw_rad), D0_db
+                result += (sll_db,)
+            return result + tuple(extra_returns)
 
     def closed_form_valid(self):
         # The textbook closed-form HPBW / directivity expressions used by the
@@ -593,15 +626,25 @@ class ArrayCommon:
         # sitting on the 0/180 deg ends of the sweep (the pattern is mirror-
         # symmetric there, so an end sample at least as high as its neighbour
         # is a lobe maximum). Returns -inf if there is no other lobe.
+        #
+        # Walking down the main beam, a rise of less than 1e-12 of the peak
+        # amplitude is rounding noise, not the far side of a null. Without
+        # that tolerance a nearly flat stretch of the main beam (a pattern
+        # that is almost isotropic, or the flat bottom of a beam that ends
+        # at 0 / 180 deg) could stop the walk early on a one-ulp wobble,
+        # and the rest of the main beam was then reported as a "sidelobe"
+        # a fraction of a dB down, with a grating-lobe warning to match.
         af_db = np.asarray(af_db, dtype=float)
         n = len(af_db)
         if peak is None:
             peak = int(np.argmax(af_db))
+        lin = 10.0 ** ((af_db - af_db[peak]) / 20.0)      # peak = 1
+        noise = 1e-12
         li = peak
-        while li > 0 and af_db[li - 1] <= af_db[li]:
+        while li > 0 and lin[li - 1] <= lin[li] + noise:
             li -= 1
         ri = peak
-        while ri < n - 1 and af_db[ri + 1] <= af_db[ri]:
+        while ri < n - 1 and lin[ri + 1] <= lin[ri] + noise:
             ri += 1
         left_ok = np.ones(n, dtype=bool)
         left_ok[1:] = af_db[1:] >= af_db[:-1]
@@ -631,14 +674,19 @@ class ArrayCommon:
     def warn_grating_lobes(self, amps, positions=None, phases=None):
         # Print a warning when a second lobe reaches within 3 dB of the main
         # beam (a grating lobe), since every figure of merit is then suspect.
+        #
+        # Called on every run, printing or not: with --variable_return the
+        # message goes out as an ArrayWarning (see warn()).
         if self.excited_count(amps) < 2:
-            if getattr(self.args, "variable_return", False):
-                return
             # One driven element has an isotropic array factor: there is no
             # beam, so no grating lobe either. Say what actually happened.
-            print("[!] Note: only one element is excited (this taper drives "
-                  "the others at zero), so the array factor is isotropic; "
-                  "raise -N for a usable taper.")
+            note = ("only one element is excited (this taper drives the others "
+                    "at zero), so the array factor is isotropic; raise -N for "
+                    "a usable taper.")
+            if self.args is None or getattr(self.args, "variable_return", False):
+                self.warn(note)
+            else:
+                print("[!] Note: " + note)
             return
         theta, af = self.fom_sweep(amps, positions, phases)
         if self.peak_sidelobe(theta, self.to_db(af)) > -3.0:
